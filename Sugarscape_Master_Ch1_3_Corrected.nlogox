@@ -1,0 +1,2091 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model version="NetLogo 7.0.4" snapToGrid="true">
+  <code><![CDATA[globals [
+  gini-index
+  lorenz-points
+  total-kills
+  total-births
+  current-season-north
+]
+
+directed-link-breed [neighbor-links neighbor-link]
+directed-link-breed [family-links family-link]
+directed-link-breed [friend-links friend-link]
+
+turtles-own [
+  sugar
+  initial-sugar
+  metabolism
+  vision
+  vision-points
+  age
+  max-age
+  sex
+  puberty-age
+  menopause-age
+  tags
+  tribe
+  is-initial-gen?
+  has-children?
+  living-children
+  post-move-neighbors
+  friends-list          ;; list of [agent stored-hamming-dist]
+]
+
+patches-own [
+  psugar
+  max-psugar
+  pollution
+  next-flux
+]
+
+;; ============================================================
+;; PRESET DEFINITIONS (Chapters I-III, excluding Trade Ch. IV)
+;; ============================================================
+
+to apply-preset
+  if preset-variant = "Custom (Manual Controls)" [ stop ]
+
+  ;; Baseline defaults shared by most runs
+  set initial-population 400
+  set initial-layout "random"
+  set min-vision 1
+  set max-vision 6
+  set min-metabolism 1
+  set max-metabolism 4
+  set min-initial-endowment 5
+  set max-initial-endowment 25
+
+  set growback-rule "constant"
+  set growback-rate 1
+  set winter-growback-interval 8
+  set season-length 50
+
+  set pollution? false
+  set pollution-start-tick 0
+  set production-pollution-alpha 1.0
+  set consumption-pollution-beta 1.0
+  set diffusion? false
+  set diffusion-start-tick 0
+  set diffusion-interval 1
+
+  set finite-lifetime? false
+  set min-max-age 60
+  set max-max-age 100
+  set replacement? false
+  set preserve-tribe-on-replace? false
+
+  set sex? false
+  set min-puberty-age 12
+  set max-puberty-age 15
+  set min-female-menopause 40
+  set max-female-menopause 50
+  set min-male-menopause 50
+  set max-male-menopause 60
+
+  set inheritance? false
+  set inheritance-mode "all-children"
+
+  set culture? false
+  set tag-length 11
+  set cultural-mutation-rate 0.0
+  set max-friends 5
+
+  set combat? false
+  set combat-reward-infinite? true
+  set combat-reward-alpha 2
+
+  set neighborhood-type "von-Neumann"
+  set network-display "none"
+  set visualization "uniform-red"
+
+  ;; Specific book variants
+  if preset-variant = "II-1: Immediate Growback ({G_inf}, {M})" [
+    set growback-rule "immediate"
+    set initial-population 400
+  ]
+  if preset-variant = "II-2: Carrying Capacity ({G_1}, {M})" [
+    set growback-rule "constant"
+    set initial-population 400
+  ]
+  if preset-variant = "II-3/4: Wealth & Gini ({G_1}, {M, R[60,100]})" [
+    set initial-population 250
+    set finite-lifetime? true
+    set replacement? true
+    set min-initial-endowment 5
+    set max-initial-endowment 25
+  ]
+  if preset-variant = "II-5: Neighbor Network ({G_1}, {M})" [
+    set initial-population 400
+    set network-display "neighbors"
+  ]
+  if preset-variant = "II-6: Diagonal Migration Waves ({G_1}, {M})" [
+    set initial-population 400
+    set initial-layout "sw-block"
+    set max-vision 10
+  ]
+  if preset-variant = "II-7: Seasonal Migration ({S_1,8,50}, {M})" [
+    set initial-population 400
+    set growback-rule "seasonal"
+    set growback-rate 1
+    set winter-growback-interval 8
+    set season-length 50
+    set visualization "vision-binary"
+  ]
+  if preset-variant = "II-8: Pollution & Diffusion ({G_1, D_1}, {M, P_1,1})" [
+    set initial-population 400
+    set pollution? true
+    set pollution-start-tick 50
+    set production-pollution-alpha 1.0
+    set consumption-pollution-beta 1.0
+    set diffusion? true
+    set diffusion-start-tick 100
+    set diffusion-interval 1
+  ]
+  if preset-variant = "II-fn38: Seeded Growback ({G_seed}, {M})" [
+    set initial-population 400
+    set growback-rule "seeded"
+  ]
+  if preset-variant = "III-1/2: Sex & Evolution ({G_1}, {M, S})" [
+    set initial-population 400
+    set finite-lifetime? true
+    set sex? true
+    set min-initial-endowment 50
+    set max-initial-endowment 100
+    set visualization "vision-binary"
+  ]
+  if preset-variant = "III-3: Small Pop Oscillations ({G_1}, {M, S})" [
+    set initial-population 400
+    set finite-lifetime? true
+    set sex? true
+    set min-initial-endowment 50
+    set max-initial-endowment 100
+    set min-female-menopause 30
+    set max-female-menopause 40
+    set min-male-menopause 40
+    set max-male-menopause 50
+  ]
+  if preset-variant = "III-4: Large Pop Oscillations ({G_1}, {M, S})" [
+    set initial-population 400
+    set finite-lifetime? true
+    set sex? true
+    set min-initial-endowment 10
+    set max-initial-endowment 40
+  ]
+  if preset-variant = "III-5: Extinction Regime ({G_1}, {M, S})" [
+    set initial-population 400
+    set finite-lifetime? true
+    set sex? true
+    set min-initial-endowment 10
+    set max-initial-endowment 40
+    set min-female-menopause 30
+    set max-female-menopause 40
+    set min-male-menopause 40
+    set max-male-menopause 50
+  ]
+  if preset-variant = "III-7/Anim4: Inheritance ({G_1}, {M, S, I})" [
+    set initial-population 400
+    set finite-lifetime? true
+    set sex? true
+    set inheritance? true
+    set inheritance-mode "all-children"
+    set min-initial-endowment 50
+    set max-initial-endowment 100
+  ]
+  if preset-variant = "III-Anim5: Genealogical Network ({G_1}, {M, S})" [
+    set initial-population 400
+    set finite-lifetime? true
+    set sex? true
+    set min-initial-endowment 50
+    set max-initial-endowment 100
+    set network-display "genealogy"
+    set visualization "genealogy-roles"
+  ]
+  if preset-variant = "III-6/7: Culture Tag-Flipping ({G_1}, {M, K})" [
+    set initial-population 400
+    set culture? true
+    set tag-length 11
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-8: Friends Network ({G_1}, {M, K})" [
+    set initial-population 400
+    set culture? true
+    set tag-length 11
+    set network-display "friends-all"
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-9/10: Combat Full Loot ({G_1}, {C_inf})" [
+    set initial-population 400
+    set initial-layout "segregated-peaks"
+    set combat? true
+    set combat-reward-infinite? true
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-11: Trench War ({G_1}, {C_2, R[60,100]})" [
+    set initial-population 400
+    set initial-layout "segregated-peaks"
+    set combat? true
+    set combat-reward-infinite? false
+    set combat-reward-alpha 2
+    set finite-lifetime? true
+    set replacement? true
+    set preserve-tribe-on-replace? true
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-12: Colliding Waves ({G_1}, {M})" [
+    set initial-population 400
+    set initial-layout "opposed-blocks"
+    set max-vision 10
+    set combat? false
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-13: Combat Eliminates Waves ({G_1}, {C_2})" [
+    set initial-population 400
+    set initial-layout "opposed-blocks"
+    set max-vision 10
+    set combat? true
+    set combat-reward-infinite? false
+    set combat-reward-alpha 2
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-14: Combat & Assimilation ({G_1}, {C_inf, K})" [
+    set initial-population 400
+    set initial-layout "segregated-peaks"
+    set combat? true
+    set combat-reward-infinite? true
+    set culture? true
+    set tag-length 11
+    set visualization "tribe"
+  ]
+  if preset-variant = "III-15: Proto-History ({G_1}, {M, S, K})" [
+    set initial-population 100
+    set initial-layout "random"
+    set finite-lifetime? true
+    set sex? true
+    set culture? true
+    set tag-length 11
+    set min-initial-endowment 50
+    set max-initial-endowment 100
+    set visualization "tribe"
+  ]
+end
+
+;; ============================================================
+;; SETUP PROCEDURES
+;; ============================================================
+
+to setup
+  if auto-apply-preset? and preset-variant != "Custom (Manual Controls)" [
+    apply-preset
+  ]
+  if max-initial-endowment < min-initial-endowment [
+    user-message "max-initial-endowment must be >= min-initial-endowment"
+    stop
+  ]
+  if max-vision < min-vision [
+    user-message "max-vision must be >= min-vision"
+    stop
+  ]
+  if max-metabolism < min-metabolism [
+    user-message "max-metabolism must be >= min-metabolism"
+    stop
+  ]
+  clear-all
+  random-seed random-seed-value
+  set total-kills 0
+  set total-births 0
+  set current-season-north "summer"
+  setup-patches
+  setup-initial-agents
+  update-lorenz-and-gini
+  recolor-all-patches
+  recolor-all-turtles
+  reset-ticks
+end
+
+to setup-patches
+  let sugar-rows (list
+    "00000000000000000011111111122222222233333322222222"
+    "00000000000000000011111111222222223333333333222222"
+    "00000000000000000111111112222222333333333333332222"
+    "00000000000000000111111112222223333333333333333222"
+    "00000000000000000111111122222233333333333333333322"
+    "00000000000000001111111122222233333334444333333322"
+    "00000000000000011111111122222333333444444443333332"
+    "00000000000000011111111222222333334444444444333332"
+    "00000000000000111111111222223333334444444444333333"
+    "00000000000001111111111222223333344444444444433333"
+    "00000000000011111111112222223333344444444444433333"
+    "00000000000111111111112222223333344444444444433333"
+    "00000000001111111111112222223333344444444444433333"
+    "00000000011111111111112222223333334444444444333333"
+    "00000001111111111111122222223333334444444444333332"
+    "00000111111111111111222222223333333444444443333332"
+    "11111111111111111112222222223333333334444333333322"
+    "11111111111111111122222222222333333333333333333322"
+    "11111111111111122222222222222333333333333333333222"
+    "11111111112222222222222222222233333333333333332222"
+    "11111111222222222222222222222223333333333333222222"
+    "11111122222222222222222222222222233333333322222222"
+    "11112222222222222222222222222222222222222222222221"
+    "11122222222222222222222222222222222222222222222211"
+    "11222222222233333333322222222222222222222222222111"
+    "12222222223333333333333222222222222222222222211111"
+    "12222222333333333333333322222222222222222211111111"
+    "22222223333333333333333332222222222222111111111111"
+    "22222233333333333333333332222222222221111111111111"
+    "22222233333334444333333333222222222211111111111111"
+    "22222333333444444443333333222222222211111111111000"
+    "22222333334444444444333333222222221111111111110000"
+    "22223333334444444444333333222222221111111111000000"
+    "22223333344444444444433333222222111111111100000000"
+    "22223333344444444444433333222222111111111100000000"
+    "22223333344444444444433333222222111111111000000000"
+    "22223333344444444444433333222221111111110000000000"
+    "22223333334444444444333333222221111111100000000000"
+    "22222333334444444444333332222221111111100000000000"
+    "22222333333444444443333332222211111111000000000000"
+    "22222233333334444333333322222211111110000000000000"
+    "22222233333333333333333322222211111110000000000000"
+    "22222223333333333333333222222111111110000000000000"
+    "12222222333333333333332222221111111110000000000000"
+    "12222222223333333333222222221111111110000000000000"
+    "11222222222233333322222222211111111110000000000000"
+    "11122222222222222222222222111111111100000000000000"
+    "11112222222222222222222221111111111100000000000000"
+    "11111122222222222222222111111111111100000000000000"
+    "11111111222222222222211111111111111000000000000000"
+  )
+  let r 0
+  while [r < 50] [
+    let row-str item r sugar-rows
+    let py (49 - r)
+    let c 0
+    while [c < 50] [
+      let val read-from-string (substring row-str c (c + 1))
+      ask patch c py [
+        set max-psugar val
+        set psugar val
+        set pollution 0
+        set next-flux 0
+      ]
+      set c (c + 1)
+    ]
+    set r (r + 1)
+  ]
+end
+
+to setup-initial-agents
+  if initial-layout = "random" [
+    create-turtles initial-population [
+      let spot one-of patches with [not any? other turtles-here]
+      if spot != nobody [ move-to spot ]
+      init-agent-attributes "random" true
+    ]
+  ]
+  if initial-layout = "sw-block" [
+    let side ceiling (sqrt initial-population)
+    let placed 0
+    let y 0
+    while [y < side and placed < initial-population] [
+      let x 0
+      while [x < side and placed < initial-population] [
+        ask patch x y [
+          sprout 1 [
+            init-agent-attributes "blue" true
+          ]
+        ]
+        set placed (placed + 1)
+        set x (x + 1)
+      ]
+      set y (y + 1)
+    ]
+  ]
+  if initial-layout = "opposed-blocks" [
+    let half-pop floor (initial-population / 2)
+    let side ceiling (sqrt half-pop)
+    ;; SW Blue block
+    let placed 0
+    let y 0
+    while [y < side and placed < half-pop] [
+      let x 0
+      while [x < side and placed < half-pop] [
+        ask patch x y [
+          sprout 1 [ init-agent-attributes "blue" true ]
+        ]
+        set placed (placed + 1)
+        set x (x + 1)
+      ]
+      set y (y + 1)
+    ]
+    ;; NE Red block
+    set placed 0
+    set y 0
+    while [y < side and placed < (initial-population - half-pop)] [
+      let x 0
+      while [x < side and placed < (initial-population - half-pop)] [
+        ask patch (49 - x) (49 - y) [
+          sprout 1 [ init-agent-attributes "red" true ]
+        ]
+        set placed (placed + 1)
+        set x (x + 1)
+      ]
+      set y (y + 1)
+    ]
+  ]
+  if initial-layout = "segregated-peaks" [
+    let half-pop floor (initial-population / 2)
+    let sw-patches patches with [(pxcor + pycor) < 50]
+    let ne-patches patches with [(pxcor + pycor) >= 50]
+    create-turtles half-pop [
+      let spot one-of sw-patches with [not any? other turtles-here]
+      if spot != nobody [ move-to spot ]
+      init-agent-attributes "blue" true
+    ]
+    create-turtles (initial-population - half-pop) [
+      let spot one-of ne-patches with [not any? other turtles-here]
+      if spot != nobody [ move-to spot ]
+      init-agent-attributes "red" true
+    ]
+  ]
+end
+
+to init-agent-attributes [forced-tribe initial-gen?]
+  set shape "circle"
+  set size 0.85
+  set age 0
+  set is-initial-gen? initial-gen?
+  set has-children? false
+  set living-children no-turtles
+  set post-move-neighbors no-turtles
+  set friends-list []
+
+  set initial-sugar random-in-range min-initial-endowment max-initial-endowment
+  set sugar initial-sugar
+  set metabolism random-in-range min-metabolism max-metabolism
+  set vision random-in-range min-vision max-vision
+  build-vision-points
+  ifelse finite-lifetime? [
+    set max-age random-in-range min-max-age max-max-age
+  ] [
+    set max-age 0
+  ]
+  ifelse sex? [
+    assign-sex-and-fertility (one-of ["female" "male"])
+  ] [
+    set sex "none"
+    set puberty-age 0
+    set menopause-age 0
+  ]
+  ifelse (culture? or combat? or forced-tribe != "random") [
+    init-tags forced-tribe
+  ] [
+    set tags []
+    set tribe "none"
+  ]
+end
+
+to assign-sex-and-fertility [new-sex]
+  set sex new-sex
+  set puberty-age random-in-range min-puberty-age max-puberty-age
+  ifelse sex = "female" [
+    set menopause-age random-in-range min-female-menopause max-female-menopause
+  ] [
+    set menopause-age random-in-range min-male-menopause max-male-menopause
+  ]
+end
+
+to build-vision-points
+  set vision-points []
+  foreach (range 1 (vision + 1)) [ n ->
+    set vision-points sentence vision-points (list (list 0 n) (list n 0) (list 0 (- n)) (list (- n) 0))
+  ]
+end
+
+to init-tags [forced-tribe]
+  let len max (list 1 tag-length)
+  ifelse forced-tribe = "blue" [
+    set tags n-values len [ 0 ]
+  ] [
+    ifelse forced-tribe = "red" [
+      set tags n-values len [ 1 ]
+    ] [
+      set tags n-values len [ random 2 ]
+    ]
+  ]
+  update-tribe-from-tags
+end
+
+to update-tribe-from-tags
+  ifelse empty? tags [
+    set tribe "none"
+  ] [
+    let zeros length filter [ b -> b = 0 ] tags
+    let ones (length tags) - zeros
+    ifelse zeros > ones [
+      set tribe "blue"
+    ] [
+      ifelse ones > zeros [
+        set tribe "red"
+      ] [
+        ;; Tie if tag-length is even: keep existing or random
+        if tribe != "blue" and tribe != "red" [
+          set tribe one-of ["blue" "red"]
+        ]
+      ]
+    ]
+  ]
+end
+
+;; ============================================================
+;; MAIN SIMULATION STEP
+;; ============================================================
+
+to go
+  if not any? turtles [
+    stop
+  ]
+
+  ;; 1. Environment Rules (Growback + Pollution Diffusion)
+  env-growback
+  env-diffuse-pollution
+
+  ;; 2. Agent Rules (Randomized activation order via ask turtles)
+  ask turtles [
+    let survived? true
+    ifelse combat? [
+      set survived? do-combat-and-eat
+    ] [
+      do-move-and-eat
+    ]
+    if survived? [
+      record-post-move-neighbors
+      set age (age + 1)
+      if sugar <= 0 or (finite-lifetime? and age > max-age) [
+        handle-agent-death true
+      ]
+      if member? self turtles [
+        if sex? [
+          do-sex
+        ]
+        if culture? [
+          do-culture
+        ]
+      ]
+    ]
+  ]
+
+  ;; 3. Post-tick Visualization & Statistics
+  update-network-links
+  recolor-all-patches
+  recolor-all-turtles
+  update-lorenz-and-gini
+  tick
+end
+
+;; ============================================================
+;; ENVIRONMENT RULES (G_inf, G_alpha, S_alpha_beta_gamma, D_alpha)
+;; ============================================================
+
+to env-growback
+  if growback-rule = "immediate" [
+    ask patches [ set psugar max-psugar ]
+    stop
+  ]
+  if growback-rule = "constant" [
+    ask patches [ set psugar min (list max-psugar (psugar + growback-rate)) ]
+    stop
+  ]
+  if growback-rule = "seasonal" [
+    let phase (floor (ticks / (max (list 1 season-length)))) mod 2
+    ifelse phase = 0 [ set current-season-north "summer" ] [ set current-season-north "winter" ]
+    let winter-grows? (ticks > 0) and (ticks mod (max (list 1 winter-growback-interval)) = 0)
+    ask patches [
+      let summer? ifelse-value (pycor >= 25) [ phase = 0 ] [ phase = 1 ]
+      ifelse summer? [
+        set psugar min (list max-psugar (psugar + growback-rate))
+      ] [
+        if winter-grows? [
+          set psugar min (list max-psugar (psugar + growback-rate))
+        ]
+      ]
+    ]
+    stop
+  ]
+  if growback-rule = "seeded" [
+    let to-grow patches with [psugar < max-psugar and (psugar > 0 or any? neighbors4 with [psugar > 0])]
+    ask to-grow [
+      set psugar min (list max-psugar (psugar + growback-rate))
+    ]
+  ]
+end
+
+to env-diffuse-pollution
+  if not diffusion? [ stop ]
+  if ticks < diffusion-start-tick [ stop ]
+  if ticks mod (max (list 1 diffusion-interval)) != 0 [ stop ]
+  ask patches [
+    set next-flux mean [pollution] of neighbors4
+  ]
+  ask patches [
+    set pollution next-flux
+  ]
+end
+
+to-report pollution-active-now?
+  report pollution? and (ticks >= pollution-start-tick)
+end
+
+;; ============================================================
+;; AGENT MOVEMENT (Rule M) & COMBAT (Rule C_alpha)
+;; ============================================================
+
+to-report site-utility [sugar-val pol-val]
+  ifelse pollution-active-now? [
+    report sugar-val / (1 + pol-val)
+  ] [
+    report sugar-val
+  ]
+end
+
+to do-move-and-eat
+  let candidates (patch-set patch-here (patches at-points vision-points) with [not any? turtles-here])
+  let winners candidates with-max [site-utility psugar pollution]
+  if any? winners [
+    let min-d min [distance myself] of winners
+    move-to one-of winners with [distance myself = min-d]
+  ]
+  let harvested psugar
+  set sugar (sugar + harvested - metabolism)
+  set psugar 0
+  if pollution-active-now? [
+    set pollution (pollution + production-pollution-alpha * harvested + consumption-pollution-beta * metabolism)
+  ]
+end
+
+to-report do-combat-and-eat
+  let my-tribe tribe
+  let my-sugar sugar
+  let visible-patches (patches at-points vision-points)
+  let enemies-in-vision (turtles-on visible-patches) with [tribe != my-tribe]
+
+  ;; Build valid candidate patches (patch-here + unoccupied or weaker-enemy occupied)
+  let raw-candidates (patch-set patch-here visible-patches with [
+    not any? turtles-here or any? turtles-here with [tribe != my-tribe and sugar < my-sugar]
+  ])
+
+  ;; Filter out sites vulnerable to retaliation
+  let me self
+  let my-metabolism metabolism
+  let safe-candidates raw-candidates with [safe-combat-site? me my-sugar my-metabolism enemies-in-vision]
+
+  ;; Pick nearest site with maximum reward
+  let best-site patch-here
+  if any? safe-candidates [
+    let winners safe-candidates with-max [combat-site-reward me]
+    let min-d min [distance myself] of winners
+    set best-site one-of winners with [distance myself = min-d]
+  ]
+
+  let victim one-of (other turtles-on best-site)
+  move-to best-site
+  let harvested psugar
+  let loot 0
+  if victim != nobody [
+    set loot ifelse-value combat-reward-infinite? [ [sugar] of victim ] [ min (list combat-reward-alpha ([sugar] of victim)) ]
+    set total-kills (total-kills + 1)
+    ask victim [
+      set sugar 0
+      handle-agent-death false
+    ]
+  ]
+  set sugar (sugar + harvested + loot - metabolism)
+  set psugar 0
+  if pollution-active-now? [
+    set pollution (pollution + production-pollution-alpha * harvested + consumption-pollution-beta * metabolism)
+  ]
+  report true
+end
+
+to-report safe-combat-site? [attacker my-sugar my-metabolism enemies-in-vision] ;; patch procedure
+  let occ one-of (turtles-here with [self != attacker])
+  if occ = nobody [ report true ]
+  let loot ifelse-value combat-reward-infinite? [ [sugar] of occ ] [ min (list combat-reward-alpha ([sugar] of occ)) ]
+  let post-wealth (my-sugar + psugar + loot - my-metabolism)
+  report not any? enemies-in-vision with [who != [who] of occ and sugar > post-wealth]
+end
+
+to-report combat-site-reward [attacker] ;; patch procedure
+  let occ one-of (turtles-here with [self != attacker])
+  let loot 0
+  if occ != nobody [
+    set loot ifelse-value combat-reward-infinite? [ [sugar] of occ ] [ min (list combat-reward-alpha ([sugar] of occ)) ]
+  ]
+  report site-utility (psugar + loot) pollution
+end
+
+;; ============================================================
+;; DEATH, INHERITANCE (Rule I), & REPLACEMENT (Rule R)
+;; ============================================================
+
+to handle-agent-death [allow-inheritance?]
+  ;; Inheritance Rule I (not applied when plundered/killed in combat)
+  if allow-inheritance? and inheritance? and sugar > 0 [
+    let heirs no-turtles
+    if inheritance-mode = "all-children" [
+      set heirs living-children with [is-turtle? self]
+    ]
+    if inheritance-mode = "sons" [
+      set heirs living-children with [is-turtle? self and sex = "male"]
+    ]
+    if inheritance-mode = "daughters" [
+      set heirs living-children with [is-turtle? self and sex = "female"]
+    ]
+    if inheritance-mode = "friends" [
+      let f-agents filter [ t -> is-turtle? t ] (map [ pair -> first pair ] friends-list)
+      set heirs (turtle-set f-agents)
+    ]
+    if any? heirs [
+      let share (sugar / count heirs)
+      ask heirs [ set sugar (sugar + share) ]
+      set sugar 0
+    ]
+  ]
+
+  ;; Replacement Rule R_[a,b]
+  if replacement? [
+    let old-tribe tribe
+    let spot one-of patches with [not any? turtles-here]
+    if spot != nobody [
+      ask spot [
+        sprout 1 [
+        ifelse preserve-tribe-on-replace? [
+          init-agent-attributes old-tribe false
+        ] [
+          init-agent-attributes "random" false
+        ]
+        ]
+      ]
+    ]
+  ]
+
+  die
+end
+
+;; ============================================================
+;; SEXUAL REPRODUCTION (Rule S)
+;; ============================================================
+
+to-report is-fertile?
+  report (age >= puberty-age) and (age <= menopause-age) and (sugar >= initial-sugar)
+end
+
+to do-sex
+  if not is-fertile? [ stop ]
+  let partner-list shuffle (sort (turtles-on neighbors4))
+  foreach partner-list [ mate ->
+    if mate != nobody and is-turtle? mate [
+      if is-fertile? and ([is-fertile?] of mate) and (sex != [sex] of mate) [
+        let empty-sites (patch-set (neighbors4 with [not any? turtles-here]) ([neighbors4 with [not any? turtles-here]] of mate))
+        if any? empty-sites [
+          let birth-site one-of empty-sites
+          let dad-contrib (0.5 * initial-sugar)
+          let mom-contrib (0.5 * [initial-sugar] of mate)
+          set sugar (sugar - dad-contrib)
+          ask mate [ set sugar (sugar - mom-contrib) ]
+
+          let p1-vis vision
+          let p1-met metabolism
+          let p1-max-age max-age
+          let p1-tags tags
+
+          let p2-vis [vision] of mate
+          let p2-met [metabolism] of mate
+          let p2-max-age [max-age] of mate
+          let p2-tags [tags] of mate
+
+          let parent1 self
+          let parent2 mate
+
+          set has-children? true
+          ask mate [ set has-children? true ]
+          set total-births (total-births + 1)
+
+          hatch 1 [
+            move-to birth-site
+            set shape "circle"
+            set size 0.85
+            set age 0
+            set is-initial-gen? false
+            set has-children? false
+            set living-children no-turtles
+            set post-move-neighbors no-turtles
+            set friends-list []
+
+            set initial-sugar (dad-contrib + mom-contrib)
+            set sugar initial-sugar
+            set vision one-of (list p1-vis p2-vis)
+            build-vision-points
+            set metabolism one-of (list p1-met p2-met)
+            set max-age one-of (list p1-max-age p2-max-age)
+            assign-sex-and-fertility (one-of ["female" "male"])
+
+            ;; Vertical cultural transmission (Table III-2)
+            set tags (map [ [b1 b2] -> ifelse-value (b1 = b2) [ b1 ] [ random 2 ] ] p1-tags p2-tags)
+            update-tribe-from-tags
+
+            ;; Register genealogy
+            let newborn self
+            ask parent1 [
+              set living-children (turtle-set living-children newborn)
+              create-family-link-to newborn [ set hidden? (network-display != "genealogy") ]
+            ]
+            ask parent2 [
+              set living-children (turtle-set living-children newborn)
+              create-family-link-to newborn [ set hidden? (network-display != "genealogy") ]
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+end
+
+;; ============================================================
+;; CULTURAL TRANSMISSION (Rule K) & FRIENDSHIP NETWORK
+;; ============================================================
+
+to-report hamming-distance [t1 t2]
+  let dist 0
+  let i 0
+  let len min (list (length t1) (length t2))
+  while [i < len] [
+    if item i t1 != item i t2 [ set dist (dist + 1) ]
+    set i (i + 1)
+  ]
+  report dist
+end
+
+to do-culture
+  let my-tags tags
+  let len length my-tags
+  ask (turtles-on neighbors4) [
+    ;; Update friendship lists for both agents upon encounter
+    let nb self
+    let h hamming-distance my-tags tags
+    ask myself [ update-friend-list nb h ]
+    update-friend-list myself h
+
+    ;; Tag-flipping: flip neighbor's random tag to match myself
+    let shared-len min (list len (length tags))
+    if shared-len > 0 [
+      let idx random shared-len
+      let my-bit item idx my-tags
+      if item idx tags != my-bit [
+        set tags replace-item idx tags my-bit
+        update-tribe-from-tags
+      ]
+    ]
+  ]
+
+  ;; Optional small cultural mutation (Ch. III fn 22)
+  if cultural-mutation-rate > 0 [
+    set tags map [ b ->
+      ifelse-value (random-float 1.0) < cultural-mutation-rate [ 1 - b ] [ b ]
+    ] tags
+    update-tribe-from-tags
+  ]
+end
+
+to update-friend-list [other-agent h-dist]
+  if max-friends <= 0 [ stop ]
+  ;; Prune dead friends
+  set friends-list filter [ pair -> is-turtle? (first pair) ] friends-list
+  ;; Check if already present; if so, refresh stored distance
+  let idx-existing -1
+  let k 0
+  while [k < length friends-list] [
+    if first (item k friends-list) = other-agent [ set idx-existing k ]
+    set k (k + 1)
+  ]
+  if idx-existing >= 0 [
+    set friends-list replace-item idx-existing friends-list (list other-agent h-dist)
+    stop
+  ]
+  ifelse length friends-list < max-friends [
+    set friends-list lput (list other-agent h-dist) friends-list
+  ] [
+    ;; Find worst (largest Hamming distance) friend and replace if strictly closer
+    let worst-idx 0
+    let worst-dist item 1 (item 0 friends-list)
+    let j 1
+    while [j < length friends-list] [
+      let d item 1 (item j friends-list)
+      if d > worst-dist [
+        set worst-dist d
+        set worst-idx j
+      ]
+      set j (j + 1)
+    ]
+    if h-dist < worst-dist [
+      set friends-list replace-item worst-idx friends-list (list other-agent h-dist)
+    ]
+  ]
+end
+
+;; ============================================================
+;; SOCIAL NETWORKS (Neighbors, Genealogy, Friends)
+;; ============================================================
+
+to record-post-move-neighbors
+  ifelse neighborhood-type = "Moore" [
+    set post-move-neighbors (turtles-on neighbors)
+  ] [
+    set post-move-neighbors (turtles-on neighbors4)
+  ]
+end
+
+to update-network-links
+  ;; Neighbor network (Animation II-5)
+  ask neighbor-links [ die ]
+  if network-display = "neighbors" [
+    ask turtles [
+      let nb-set post-move-neighbors with [is-turtle? self]
+      create-neighbor-links-to nb-set [ set color gray - 1 ]
+    ]
+  ]
+
+  ;; Genealogy network (Animation III-5)
+  ifelse network-display = "genealogy" [
+    ask family-links [ set hidden? false set color gray - 1 ]
+  ] [
+    ask family-links [ set hidden? true ]
+  ]
+
+  ;; Friends network (Animation III-8)
+  ask friend-links [ die ]
+  if member? network-display ["friends-all" "friends-mutual" "friends-best"] [
+    ask turtles [
+      set friends-list filter [ pair -> is-turtle? (first pair) ] friends-list
+    ]
+    if network-display = "friends-all" [
+      ask turtles [
+        foreach friends-list [ pair ->
+          create-friend-link-to (first pair) [ set color cyan - 1 ]
+        ]
+      ]
+    ]
+    if network-display = "friends-mutual" [
+      ask turtles [
+        let me self
+        foreach friends-list [ pair ->
+          let f first pair
+          let f-friends map [ p -> first p ] ([friends-list] of f)
+          if member? me f-friends [
+            create-friend-link-to f [ set color cyan - 1 ]
+          ]
+        ]
+      ]
+    ]
+    if network-display = "friends-best" [
+      ask turtles [
+        if not empty? friends-list [
+          let me self
+          let best-f best-friend-of me
+          if best-f != nobody and (best-friend-of best-f = me) [
+            create-friend-link-to best-f [ set color cyan - 1 ]
+          ]
+        ]
+      ]
+    ]
+  ]
+end
+
+to-report best-friend-of [ag]
+  let fl [friends-list] of ag
+  if empty? fl [ report nobody ]
+  let best-pair item 0 fl
+  foreach fl [ pair ->
+    if item 1 pair < item 1 best-pair [ set best-pair pair ]
+  ]
+  report first best-pair
+end
+
+;; ============================================================
+;; VISUALIZATION & METRICS
+;; ============================================================
+
+to recolor-all-patches
+  ask patches [
+    ifelse pollution? and pollution > 0.05 [
+      ;; Blend yellow sugar landscape with magenta/red pollution tide
+      let p-shade min (list 4.5 (ln (1 + pollution)))
+      set pcolor (magenta + 4.5 - p-shade)
+    ] [
+      set pcolor (yellow + 4.9 - psugar)
+    ]
+  ]
+end
+
+to recolor-all-turtles
+  ask turtles [
+    if visualization = "uniform-red" [
+      set color red
+    ]
+    if visualization = "tribe" [
+      ifelse tribe = "blue" [ set color blue ] [ set color red ]
+    ]
+    if visualization = "vision-gradient" [
+      set color scale-color red vision (max-vision + 1) (min-vision - 1)
+    ]
+    if visualization = "vision-binary" [
+      let mid-v (min-vision + max-vision) / 2
+      ifelse vision <= mid-v [ set color blue ] [ set color red ]
+    ]
+    if visualization = "metabolism-gradient" [
+      set color scale-color red metabolism (min-metabolism - 1) (max-metabolism + 1)
+    ]
+    if visualization = "metabolism-binary" [
+      let mid-m (min-metabolism + max-metabolism) / 2
+      ifelse metabolism <= mid-m [ set color blue ] [ set color red ]
+    ]
+    if visualization = "genealogy-roles" [
+      ifelse is-initial-gen? [
+        ifelse has-children? [ set color red ] [ set color black ]
+      ] [
+        ifelse has-children? [ set color orange ] [ set color green ]
+      ]
+    ]
+  ]
+end
+
+to update-lorenz-and-gini
+  let num-people count turtles
+  if num-people = 0 [
+    set gini-index 0
+    set lorenz-points []
+    stop
+  ]
+  let sorted-wealths sort [max (list 0 sugar)] of turtles
+  let total-wealth sum sorted-wealths
+  if total-wealth <= 0 [
+    set gini-index 0
+    set lorenz-points n-values num-people [ 0 ]
+    stop
+  ]
+  let wealth-sum-so-far 0
+  let weighted-sum 0
+  let index 1
+  set lorenz-points []
+  foreach sorted-wealths [ w ->
+    set wealth-sum-so-far (wealth-sum-so-far + w)
+    set weighted-sum (weighted-sum + index * w)
+    set lorenz-points lput ((wealth-sum-so-far / total-wealth) * 100) lorenz-points
+    set index (index + 1)
+  ]
+  set gini-index max (list 0 (min (list 1 ((2 * weighted-sum / num-people / total-wealth) - ((num-people + 1) / num-people)))))
+end
+
+to-report pct-zero-at-tag [pos]
+  if not any? turtles [ report 0 ]
+  let cnt count turtles with [pos < length tags and item pos tags = 0]
+  report (cnt / count turtles) * 100
+end
+
+to-report genealogy-color-counts
+  if network-display != "genealogy" [ report "N/A" ]
+  let red-count count turtles with [is-initial-gen? and has-children?]
+  let black-count count turtles with [is-initial-gen? and not has-children?]
+  let orange-count count turtles with [not is-initial-gen? and has-children?]
+  let green-count count turtles with [not is-initial-gen? and not has-children?]
+  report (word
+    (word (word "R " red-count) (word " / B " black-count))
+    (word (word " / O " orange-count) (word " / G " green-count)))
+end
+
+to-report random-in-range [low high]
+  if high <= low [ report low ]
+  report low + random (high - low + 1)
+end
+]]></code>
+  <widgets>
+    <view x="688" wrappingAllowedX="true" y="10" frameRate="30.0" minPycor="0" height="420" showTickCounter="true" patchSize="8.2" fontSize="10" wrappingAllowedY="true" width="420" tickCounterLabel="ticks" maxPycor="49" updateMode="1" maxPxcor="49" minPxcor="0"></view>
+    <monitor x="688" precision="0" y="438" height="60" fontSize="11" width="100" display="Population">count turtles</monitor>
+    <monitor x="794" precision="0" y="438" height="60" fontSize="11" width="102" display="Blue / Red"><![CDATA[ifelse-value (visualization = "tribe") [word (count turtles with [tribe = "blue"]) (word " / " (count turtles with [tribe = "red"]))] [ifelse-value (visualization = "vision-binary") [word (count turtles with [vision <= ((min-vision + max-vision) / 2)]) (word " / " (count turtles with [vision > ((min-vision + max-vision) / 2)]))] [ifelse-value (visualization = "metabolism-binary") [word (count turtles with [metabolism <= ((min-metabolism + max-metabolism) / 2)]) (word " / " (count turtles with [metabolism > ((min-metabolism + max-metabolism) / 2)]))] ["N/A"]]]]]></monitor>
+    <monitor x="688" precision="0" y="570" height="60" fontSize="11" width="100" display="Males / Females">ifelse-value sex? [word (count turtles with [sex = "male"]) (word " / " (count turtles with [sex = "female"]))] ["N/A"]</monitor>
+    <monitor x="794" precision="0" y="570" height="60" fontSize="11" width="102" display="Low / High Vision"><![CDATA[word (count turtles with [vision <= ((min-vision + max-vision) / 2)]) (word " / " (count turtles with [vision > ((min-vision + max-vision) / 2)]))]]></monitor>
+    <monitor x="902" precision="2" y="438" height="60" fontSize="11" width="100" display="Mean Vision">ifelse-value any? turtles [mean [vision] of turtles] [0]</monitor>
+    <monitor x="1008" precision="2" y="438" height="60" fontSize="11" width="100" display="Mean Metab.">ifelse-value any? turtles [mean [metabolism] of turtles] [0]</monitor>
+    <monitor x="688" precision="2" y="504" height="60" fontSize="11" width="100" display="Mean Wealth">ifelse-value any? turtles [mean [sugar] of turtles] [0]</monitor>
+    <monitor x="794" precision="3" y="504" height="60" fontSize="11" width="102" display="Gini Index">gini-index</monitor>
+    <monitor x="902" precision="0" y="504" height="60" fontSize="11" width="100" display="Births">total-births</monitor>
+    <monitor x="1008" precision="0" y="504" height="60" fontSize="11" width="100" display="Kills">total-kills</monitor>
+    <monitor x="688" precision="0" y="636" height="60" fontSize="11" width="210" display="Genealogy colors R/B/O/G">genealogy-color-counts</monitor>
+    <button x="10" y="10" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="80" display="Setup">setup</button>
+    <button x="96" y="10" height="40" disableUntilTicks="true" forever="true" kind="Observer" width="80" display="Go">go</button>
+    <button x="182" y="10" height="40" disableUntilTicks="true" forever="false" kind="Observer" width="90" display="Go Once">go</button>
+    <button x="278" y="10" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="120" display="Apply Preset">apply-preset</button>
+    <switch x="404" y="10" height="40" on="true" variable="auto-apply-preset?" width="270" display="auto-apply-preset?"></switch>
+    <chooser x="10" y="56" height="60" variable="preset-variant" current="4" width="664" display="preset-variant">
+      <choice type="string" value="Custom (Manual Controls)"></choice>
+      <choice type="string" value="II-1: Immediate Growback ({G_inf}, {M})"></choice>
+      <choice type="string" value="II-2: Carrying Capacity ({G_1}, {M})"></choice>
+      <choice type="string" value="II-3/4: Wealth &amp; Gini ({G_1}, {M, R[60,100]})"></choice>
+      <choice type="string" value="II-5: Neighbor Network ({G_1}, {M})"></choice>
+      <choice type="string" value="II-6: Diagonal Migration Waves ({G_1}, {M})"></choice>
+      <choice type="string" value="II-7: Seasonal Migration ({S_1,8,50}, {M})"></choice>
+      <choice type="string" value="II-8: Pollution &amp; Diffusion ({G_1, D_1}, {M, P_1,1})"></choice>
+      <choice type="string" value="II-fn38: Seeded Growback ({G_seed}, {M})"></choice>
+      <choice type="string" value="III-1/2: Sex &amp; Evolution ({G_1}, {M, S})"></choice>
+      <choice type="string" value="III-3: Small Pop Oscillations ({G_1}, {M, S})"></choice>
+      <choice type="string" value="III-4: Large Pop Oscillations ({G_1}, {M, S})"></choice>
+      <choice type="string" value="III-5: Extinction Regime ({G_1}, {M, S})"></choice>
+      <choice type="string" value="III-7/Anim4: Inheritance ({G_1}, {M, S, I})"></choice>
+      <choice type="string" value="III-Anim5: Genealogical Network ({G_1}, {M, S})"></choice>
+      <choice type="string" value="III-6/7: Culture Tag-Flipping ({G_1}, {M, K})"></choice>
+      <choice type="string" value="III-8: Friends Network ({G_1}, {M, K})"></choice>
+      <choice type="string" value="III-9/10: Combat Full Loot ({G_1}, {C_inf})"></choice>
+      <choice type="string" value="III-11: Trench War ({G_1}, {C_2, R[60,100]})"></choice>
+      <choice type="string" value="III-12: Colliding Waves ({G_1}, {M})"></choice>
+      <choice type="string" value="III-13: Combat Eliminates Waves ({G_1}, {C_2})"></choice>
+      <choice type="string" value="III-14: Combat &amp; Assimilation ({G_1}, {C_inf, K})"></choice>
+      <choice type="string" value="III-15: Proto-History ({G_1}, {M, S, K})"></choice>
+    </chooser>
+    <note x="10" y="124" backgroundDark="0" fontSize="11" width="326" markdown="false" height="20" textColorDark="-1" textColorLight="-16777216" backgroundLight="0"><![CDATA[--- Population & Genetics (Ch. II) ---]]></note>
+    <slider x="10" step="10" y="148" max="1000" width="326" display="initial-population" height="50" min="20" direction="Horizontal" default="400.0" variable="initial-population"></slider>
+    <slider x="10" step="1" y="926" max="1000000" width="326" display="random-seed-value" height="50" min="0" direction="Horizontal" default="1.0" variable="random-seed-value"></slider>
+    <chooser x="10" y="204" height="60" variable="initial-layout" current="0" width="326" display="initial-layout">
+      <choice type="string" value="random"></choice>
+      <choice type="string" value="sw-block"></choice>
+      <choice type="string" value="opposed-blocks"></choice>
+      <choice type="string" value="segregated-peaks"></choice>
+    </chooser>
+    <slider x="10" step="1" y="270" max="15" width="160" display="min-vision" height="50" min="1" direction="Horizontal" default="1.0" variable="min-vision"></slider>
+    <slider x="176" step="1" y="270" max="15" width="160" display="max-vision" height="50" min="1" direction="Horizontal" default="6.0" variable="max-vision"></slider>
+    <slider x="10" step="1" y="326" max="10" width="160" display="min-metabolism" height="50" min="1" direction="Horizontal" default="1.0" variable="min-metabolism"></slider>
+    <slider x="176" step="1" y="326" max="10" width="160" display="max-metabolism" height="50" min="1" direction="Horizontal" default="4.0" variable="max-metabolism"></slider>
+    <slider x="10" step="5" y="382" max="200" width="160" display="min-initial-endowment" height="50" min="0" direction="Horizontal" default="5.0" variable="min-initial-endowment"></slider>
+    <slider x="176" step="5" y="382" max="200" width="160" display="max-initial-endowment" height="50" min="0" direction="Horizontal" default="25.0" variable="max-initial-endowment"></slider>
+    <note x="10" y="440" backgroundDark="0" fontSize="11" width="326" markdown="false" height="20" textColorDark="-1" textColorLight="-16777216" backgroundLight="0"><![CDATA[--- Environment & Pollution (Ch. II) ---]]></note>
+    <chooser x="10" y="464" height="60" variable="growback-rule" current="1" width="326" display="growback-rule">
+      <choice type="string" value="immediate"></choice>
+      <choice type="string" value="constant"></choice>
+      <choice type="string" value="seasonal"></choice>
+      <choice type="string" value="seeded"></choice>
+    </chooser>
+    <slider x="10" step="1" y="530" max="4" width="160" display="growback-rate" height="50" min="1" direction="Horizontal" default="1.0" variable="growback-rate"></slider>
+    <slider x="176" step="5" y="530" max="200" width="160" display="season-length" height="50" min="10" direction="Horizontal" default="50.0" variable="season-length"></slider>
+    <slider x="10" step="1" y="586" max="20" width="326" display="winter-growback-interval" height="50" min="1" direction="Horizontal" default="8.0" variable="winter-growback-interval"></slider>
+    <switch x="10" y="642" height="40" on="false" variable="pollution?" width="160" display="pollution?"></switch>
+    <switch x="176" y="642" height="40" on="false" variable="diffusion?" width="160" display="diffusion?"></switch>
+    <slider x="10" step="10" y="688" max="300" width="160" display="pollution-start-tick" height="50" min="0" direction="Horizontal" default="0.0" variable="pollution-start-tick"></slider>
+    <slider x="176" step="10" y="688" max="300" width="160" display="diffusion-start-tick" height="50" min="0" direction="Horizontal" default="0.0" variable="diffusion-start-tick"></slider>
+    <slider x="10" step="0.5" y="744" max="5.0" width="160" display="production-pollution-alpha" height="50" min="0.0" direction="Horizontal" default="1.0" variable="production-pollution-alpha"></slider>
+    <slider x="176" step="0.5" y="744" max="5.0" width="160" display="consumption-pollution-beta" height="50" min="0.0" direction="Horizontal" default="1.0" variable="consumption-pollution-beta"></slider>
+    <slider x="10" step="1" y="800" max="20" width="326" display="diffusion-interval" height="50" min="1" direction="Horizontal" default="1.0" variable="diffusion-interval"></slider>
+    <note x="348" y="124" backgroundDark="0" fontSize="11" width="326" markdown="false" height="20" textColorDark="-1" textColorLight="-16777216" backgroundLight="0"><![CDATA[--- Lifespan, Sex & Inheritance (Ch. II-III) ---]]></note>
+    <switch x="348" y="148" height="40" on="false" variable="finite-lifetime?" width="160" display="finite-lifetime?"></switch>
+    <switch x="514" y="148" height="40" on="false" variable="replacement?" width="160" display="replacement?"></switch>
+    <slider x="348" step="5" y="194" max="150" width="160" display="min-max-age" height="50" min="10" direction="Horizontal" default="60.0" variable="min-max-age"></slider>
+    <slider x="514" step="5" y="194" max="200" width="160" display="max-max-age" height="50" min="10" direction="Horizontal" default="100.0" variable="max-max-age"></slider>
+    <switch x="348" y="250" height="40" on="false" variable="sex?" width="160" display="sex?"></switch>
+    <switch x="514" y="250" height="40" on="false" variable="inheritance?" width="160" display="inheritance?"></switch>
+    <slider x="348" step="1" y="296" max="25" width="160" display="min-puberty-age" height="50" min="5" direction="Horizontal" default="12.0" variable="min-puberty-age"></slider>
+    <slider x="514" step="1" y="296" max="25" width="160" display="max-puberty-age" height="50" min="5" direction="Horizontal" default="15.0" variable="max-puberty-age"></slider>
+    <slider x="348" step="5" y="352" max="70" width="160" display="min-female-menopause" height="50" min="20" direction="Horizontal" default="40.0" variable="min-female-menopause"></slider>
+    <slider x="514" step="5" y="352" max="70" width="160" display="max-female-menopause" height="50" min="20" direction="Horizontal" default="50.0" variable="max-female-menopause"></slider>
+    <slider x="348" step="5" y="408" max="80" width="160" display="min-male-menopause" height="50" min="20" direction="Horizontal" default="50.0" variable="min-male-menopause"></slider>
+    <slider x="514" step="5" y="408" max="80" width="160" display="max-male-menopause" height="50" min="20" direction="Horizontal" default="60.0" variable="max-male-menopause"></slider>
+    <chooser x="348" y="464" height="60" variable="inheritance-mode" current="0" width="326" display="inheritance-mode">
+      <choice type="string" value="all-children"></choice>
+      <choice type="string" value="sons"></choice>
+      <choice type="string" value="daughters"></choice>
+      <choice type="string" value="friends"></choice>
+    </chooser>
+    <note x="348" y="530" backgroundDark="0" fontSize="11" width="326" markdown="false" height="20" textColorDark="-1" textColorLight="-16777216" backgroundLight="0"><![CDATA[--- Culture, Combat & Display (Ch. III) ---]]></note>
+    <switch x="348" y="554" height="40" on="false" variable="culture?" width="160" display="culture?"></switch>
+    <switch x="514" y="554" height="40" on="false" variable="combat?" width="160" display="combat?"></switch>
+    <slider x="348" step="2" y="600" max="51" width="160" display="tag-length" height="50" min="1" direction="Horizontal" default="11.0" variable="tag-length"></slider>
+    <slider x="514" step="1" y="600" max="15" width="160" display="max-friends" height="50" min="1" direction="Horizontal" default="5.0" variable="max-friends"></slider>
+    <slider x="348" step="0.005" y="656" max="0.1" width="326" display="cultural-mutation-rate" height="50" min="0.0" direction="Horizontal" default="0.0" variable="cultural-mutation-rate"></slider>
+    <switch x="348" y="712" height="40" on="true" variable="combat-reward-infinite?" width="160" display="combat-reward-infinite?"></switch>
+    <switch x="514" y="712" height="40" on="false" variable="preserve-tribe-on-replace?" width="160" display="preserve-tribe-on-replace?"></switch>
+    <slider x="348" step="1" y="758" max="50" width="326" display="combat-reward-alpha" height="50" min="0" direction="Horizontal" default="2.0" variable="combat-reward-alpha"></slider>
+    <chooser x="348" y="814" height="60" variable="neighborhood-type" current="0" width="160" display="neighborhood-type">
+      <choice type="string" value="von-Neumann"></choice>
+      <choice type="string" value="Moore"></choice>
+    </chooser>
+    <chooser x="514" y="814" height="60" variable="network-display" current="1" width="160" display="network-display">
+      <choice type="string" value="none"></choice>
+      <choice type="string" value="neighbors"></choice>
+      <choice type="string" value="genealogy"></choice>
+      <choice type="string" value="friends-all"></choice>
+      <choice type="string" value="friends-mutual"></choice>
+      <choice type="string" value="friends-best"></choice>
+    </chooser>
+    <chooser x="348" y="880" height="60" variable="visualization" current="0" width="326" display="visualization">
+      <choice type="string" value="uniform-red"></choice>
+      <choice type="string" value="tribe"></choice>
+      <choice type="string" value="vision-gradient"></choice>
+      <choice type="string" value="vision-binary"></choice>
+      <choice type="string" value="metabolism-gradient"></choice>
+      <choice type="string" value="metabolism-binary"></choice>
+      <choice type="string" value="genealogy-roles"></choice>
+    </chooser>
+    <plot x="1122" autoPlotX="true" yMax="1.0" autoPlotY="true" yAxis="Agents" y="10" xMin="0.0" height="165" legend="true" xMax="100.0" yMin="0.0" width="275" xAxis="Time" display="Population">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Total" color="-16777216" legend="true">
+        <setup></setup>
+        <update>plot count turtles</update>
+      </pen>
+    </plot>
+    <plot x="1405" autoPlotX="true" yMax="50.0" autoPlotY="true" yAxis="Agents" y="10" xMin="0.0" height="165" legend="false" xMax="50.0" yMin="0.0" width="275" xAxis="Wealth" display="Wealth Distribution">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="1" display="Wealth" color="-16777216" legend="true">
+        <setup></setup>
+        <update>clear-plot
+if any? turtles [
+  let mx max [max (list 0 sugar)] of turtles
+  let span max (list 10 (mx + 1))
+  set-histogram-num-bars 10
+  set-plot-x-range 0 span
+  set-plot-pen-interval (span / 10)
+  histogram [max (list 0 sugar)] of turtles
+]</update>
+      </pen>
+    </plot>
+    <plot x="1122" autoPlotX="false" yMax="100.0" autoPlotY="false" yAxis="Wealth %" y="182" xMin="0.0" height="165" legend="true" xMax="100.0" yMin="0.0" width="275" xAxis="Pop %" display="Lorenz Curve">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Equal" color="-16777216" legend="true">
+        <setup>plotxy 0 0
+plotxy 100 100</setup>
+        <update></update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Lorenz" color="-2674135" legend="true">
+        <setup></setup>
+        <update>if any? turtles and not empty? lorenz-points [
+  plot-pen-reset
+  set-plot-pen-interval (100 / count turtles)
+  plot 0
+  foreach lorenz-points plot
+]</update>
+      </pen>
+    </plot>
+    <plot x="1405" autoPlotX="true" yMax="1.0" autoPlotY="false" yAxis="Gini" y="182" xMin="0.0" height="165" legend="false" xMax="100.0" yMin="0.0" width="275" xAxis="Time" display="Gini Index vs. Time">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Gini" color="-13345367" legend="true">
+        <setup></setup>
+        <update>plot gini-index</update>
+      </pen>
+    </plot>
+    <plot x="1122" autoPlotX="true" yMax="7.0" autoPlotY="true" yAxis="Value" y="354" xMin="0.0" height="165" legend="true" xMax="100.0" yMin="0.0" width="275" xAxis="Time" display="Mean Vision &amp; Metabolism">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Vision" color="-13345367" legend="true">
+        <setup></setup>
+        <update>if any? turtles [ plot mean [vision] of turtles ]</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Metab" color="-2674135" legend="true">
+        <setup></setup>
+        <update>if any? turtles [ plot mean [metabolism] of turtles ]</update>
+      </pen>
+    </plot>
+    <plot x="1405" autoPlotX="false" yMax="50.0" autoPlotY="true" yAxis="Agents" y="354" xMin="0.0" height="165" legend="false" xMax="100.0" yMin="0.0" width="275" xAxis="Age" display="Age Distribution">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="1" display="Age" color="-13345367" legend="true">
+        <setup></setup>
+        <update>clear-plot
+if any? turtles [
+  let upper-bound max (list 110 (max-max-age + 10))
+  let bars (upper-bound / 10)
+  set-histogram-num-bars bars
+  set-plot-x-range 0 upper-bound
+  set-plot-pen-interval 10
+  histogram [age] of turtles
+]</update>
+      </pen>
+    </plot>
+    <plot x="1122" autoPlotX="false" yMax="100.0" autoPlotY="false" yAxis="% Zeros" y="526" xMin="0.5" height="165" legend="false" xMax="11.5" yMin="0.0" width="275" xAxis="Tag Pos" display="Cultural Tags (% 0s)">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="1" display="% Zeros" color="-13345367" legend="true">
+        <setup></setup>
+        <update><![CDATA[if any? turtles [
+  plot-pen-reset
+  set-plot-x-range 0.5 (tag-length + 0.5)
+  set-plot-pen-interval 0.8
+  foreach (range 0 tag-length) [ i ->
+    plotxy (i + 1) (pct-zero-at-tag i)
+  ]
+]]]></update>
+      </pen>
+    </plot>
+    <plot x="1405" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="Pollution" y="526" xMin="0.0" height="165" legend="false" xMax="100.0" yMin="0.0" width="275" xAxis="Time" display="Mean Pollution">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Mean Pol" color="-5825686" legend="true">
+        <setup></setup>
+        <update>plot mean [pollution] of patches</update>
+      </pen>
+    </plot>
+  </widgets>
+  <info><![CDATA[## WHAT IS IT?
+
+This is a **Master NetLogo Simulation** implementing **every rule and variant** from Chapters I, II, and III of Joshua M. Epstein and Robert L. Axtell's *Growing Artificial Societies: Social Science from the Bottom Up* (1996), up to (and excluding) Chapter IV (Trade).
+
+## IMPLEMENTED VARIANTS & PRESETS
+
+Use the **Variant Preset (Ch. I-III)** chooser (with **Auto Apply Preset** enabled, or click **Apply Preset**) and press **Setup**, then **Go**:
+
+### Chapter II: Life and Death on the Sugarscape
+1. **II-1 (`{G_inf}, {M}`)**: Immediate growback to full capacity; ridge-sticking behavior.
+2. **II-2 (`{G_1}, {M}`)**: Unit growback; resource hiving, carrying capacity (~224), and selection without sex.
+3. **II-3/4 (`{G_1}, {M, R[60,100]}`)**: Finite lifetimes (60-100) with constant-population replacement; skewed wealth distribution, Lorenz curve, and Gini coefficient.
+4. **II-5 (`{G_1}, {M}`)**: Dynamic directed **Neighbor Social Network** (von Neumann or Moore).
+5. **II-6 (`{G_1}, {M}`)**: SW block initialization with max vision 10; emergent diagonal migration waves.
+6. **II-7 (`{S_1,8,50}, {M}`)**: Seasonal growback flipping between North and South every 50 ticks; emergence of migrators vs. hibernators.
+7. **II-8 (`{G_1, D_1}, {M, P_1,1}`)**: Production and consumption pollution starting at tick 50, cellular-automaton diffusion starting at tick 100.
+8. **II-fn38 (`{G_seed}, {M}`)**: Neighbor-seeded growback variant (barren sites only regrow if a von Neumann neighbor has sugar > 0).
+
+### Chapter III: Sex, Culture, and Conflict: The Emergence of History
+9. **III-1/2 (`{G_1}, {M, S}`)**: Sexual reproduction with Mendelian genetics; stationary population and evolution toward higher vision and lower metabolism.
+10. **III-3 (`{G_1}, {M, S}`)**: Small-amplitude demographic oscillations (earlier menopause: F 30-40, M 40-50).
+11. **III-4 (`{G_1}, {M, S}`)**: Large-amplitude demographic oscillations (lower endowment: 10-40).
+12. **III-5 (`{G_1}, {M, S}`)**: Severe oscillations leading to endogenous extinction (both earlier menopause and lower endowment).
+13. **III-7 / Anim III-4 (`{G_1}, {M, S, I}`)**: Wealth inheritance (`all-children`, plus `sons`, `daughters`, `friends` per fn. 12); retards vision selection and raises Gini inequality.
+14. **III-Anim5 (`{G_1}, {M, S}`)**: **Genealogical Network** (parent-to-child links and role coloring).
+15. **III-6/7 (`{G_1}, {M, K}`)**: Horizontal cultural tag-flipping and Blue/Red group majority dynamics + tag histogram.
+16. **III-8 (`{G_1}, {M, K}`)**: **Friends Network** via Hamming distance (`friends-all`, `friends-mutual`, `friends-best`).
+17. **III-9/10 (`{G_1}, {C_inf}`)**: Tribal combat with full-wealth loot and retaliation deterrence.
+18. **III-11 (`{G_1}, {C_2, R[60,100]}`)**: "Trench War" with fixed combat reward = 2 and same-tribe replacement.
+19. **III-12 (`{G_1}, {M}`)**: Colliding diagonal waves from opposed SW/NE blocks.
+20. **III-13 (`{G_1}, {C_2}`)**: Combat deterrence eliminating diagonal migration waves.
+21. **III-14 (`{G_1}, {C_inf, K}`)**: Trade-off between combat and cultural assimilation.
+22. **III-15 (`{G_1}, {M, S, K}`)**: The **Proto-History** combining movement, sexual reproduction, vertical & horizontal cultural transmission from a small initial population.
+
+## CUSTOM COMBINATIONS
+Select **Custom (Manual Controls)** or turn off **Auto Apply Preset** to freely combine any environment, movement, demography, inheritance, culture, combat, and network rules.
+
+## REPRODUCIBILITY AND OUTLIERS
+The `random-seed-value` slider is applied at Setup. Reusing the same seed and preset reproduces the same run; changing the seed produces a different realization. The book's figures are example runs, not guaranteed trajectories: oscillation amplitudes, extinction timing, cultural dominance, and combat outcomes can vary. In particular, extinction is a possible outcome of the combined regime, not a result every seed must produce. Compare multiple seeds before treating an unusual run as a code defect.
+
+Validation note: a 40-seed sweep through 2,500 ticks did not reproduce the book's III-5 extinction example; III-3 fell below the text's approximate 250-agent floor and sometimes went extinct. These demographic trajectories remain an unresolved quantitative difference, so the preset parameters have not been tuned to force a matching curve.
+
+The Blue/Red monitor reports tribe counts for tribe coloring, or the two trait groups for binary vision/metabolism coloring; it displays N/A when colors do not represent two groups. The genealogy color monitor reports initial parents with children (red), childless initial agents (black), descendants with children (orange), and childless descendants (green). The age histogram uses ten-year bins and expands for custom maximum-age settings.
+]]></info>
+  <turtleShapes>
+    <shape name="default" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="5"></point>
+        <point x="40" y="250"></point>
+        <point x="150" y="205"></point>
+        <point x="260" y="250"></point>
+      </polygon>
+    </shape>
+    <shape name="airplane" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="0"></point>
+        <point x="135" y="15"></point>
+        <point x="120" y="60"></point>
+        <point x="120" y="105"></point>
+        <point x="15" y="165"></point>
+        <point x="15" y="195"></point>
+        <point x="120" y="180"></point>
+        <point x="135" y="240"></point>
+        <point x="105" y="270"></point>
+        <point x="120" y="285"></point>
+        <point x="150" y="270"></point>
+        <point x="180" y="285"></point>
+        <point x="210" y="270"></point>
+        <point x="165" y="240"></point>
+        <point x="180" y="180"></point>
+        <point x="285" y="195"></point>
+        <point x="285" y="165"></point>
+        <point x="180" y="105"></point>
+        <point x="180" y="60"></point>
+        <point x="165" y="15"></point>
+      </polygon>
+    </shape>
+    <shape name="arrow" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="0"></point>
+        <point x="0" y="150"></point>
+        <point x="105" y="150"></point>
+        <point x="105" y="293"></point>
+        <point x="195" y="293"></point>
+        <point x="195" y="150"></point>
+        <point x="300" y="150"></point>
+      </polygon>
+    </shape>
+    <shape name="box" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="285"></point>
+        <point x="285" y="225"></point>
+        <point x="285" y="75"></point>
+        <point x="150" y="135"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="135"></point>
+        <point x="15" y="75"></point>
+        <point x="150" y="15"></point>
+        <point x="285" y="75"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="15" y="75"></point>
+        <point x="15" y="225"></point>
+        <point x="150" y="285"></point>
+        <point x="150" y="135"></point>
+      </polygon>
+      <line endX="150" startY="285" marked="false" color="255" endY="135" startX="150"></line>
+      <line endX="15" startY="135" marked="false" color="255" endY="75" startX="150"></line>
+      <line endX="285" startY="135" marked="false" color="255" endY="75" startX="150"></line>
+    </shape>
+    <shape name="bug" rotatable="true" editableColorIndex="0">
+      <circle x="96" y="182" marked="true" color="-1920102913" diameter="108" filled="true"></circle>
+      <circle x="110" y="127" marked="true" color="-1920102913" diameter="80" filled="true"></circle>
+      <circle x="110" y="75" marked="true" color="-1920102913" diameter="80" filled="true"></circle>
+      <line endX="80" startY="100" marked="true" color="-1920102913" endY="30" startX="150"></line>
+      <line endX="220" startY="100" marked="true" color="-1920102913" endY="30" startX="150"></line>
+    </shape>
+    <shape name="butterfly" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="165"></point>
+        <point x="209" y="199"></point>
+        <point x="225" y="225"></point>
+        <point x="225" y="255"></point>
+        <point x="195" y="270"></point>
+        <point x="165" y="255"></point>
+        <point x="150" y="240"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="165"></point>
+        <point x="89" y="198"></point>
+        <point x="75" y="225"></point>
+        <point x="75" y="255"></point>
+        <point x="105" y="270"></point>
+        <point x="135" y="255"></point>
+        <point x="150" y="240"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="139" y="148"></point>
+        <point x="100" y="105"></point>
+        <point x="55" y="90"></point>
+        <point x="25" y="90"></point>
+        <point x="10" y="105"></point>
+        <point x="10" y="135"></point>
+        <point x="25" y="180"></point>
+        <point x="40" y="195"></point>
+        <point x="85" y="194"></point>
+        <point x="139" y="163"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="162" y="150"></point>
+        <point x="200" y="105"></point>
+        <point x="245" y="90"></point>
+        <point x="275" y="90"></point>
+        <point x="290" y="105"></point>
+        <point x="290" y="135"></point>
+        <point x="275" y="180"></point>
+        <point x="260" y="195"></point>
+        <point x="215" y="195"></point>
+        <point x="162" y="165"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="255"></point>
+        <point x="135" y="225"></point>
+        <point x="120" y="150"></point>
+        <point x="135" y="120"></point>
+        <point x="150" y="105"></point>
+        <point x="165" y="120"></point>
+        <point x="180" y="150"></point>
+        <point x="165" y="225"></point>
+      </polygon>
+      <circle x="135" y="90" marked="false" color="255" diameter="30" filled="true"></circle>
+      <line endX="195" startY="105" marked="false" color="255" endY="60" startX="150"></line>
+      <line endX="105" startY="105" marked="false" color="255" endY="60" startX="150"></line>
+    </shape>
+    <shape name="car" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="300" y="180"></point>
+        <point x="279" y="164"></point>
+        <point x="261" y="144"></point>
+        <point x="240" y="135"></point>
+        <point x="226" y="132"></point>
+        <point x="213" y="106"></point>
+        <point x="203" y="84"></point>
+        <point x="185" y="63"></point>
+        <point x="159" y="50"></point>
+        <point x="135" y="50"></point>
+        <point x="75" y="60"></point>
+        <point x="0" y="150"></point>
+        <point x="0" y="165"></point>
+        <point x="0" y="225"></point>
+        <point x="300" y="225"></point>
+        <point x="300" y="180"></point>
+      </polygon>
+      <circle x="180" y="180" marked="false" color="255" diameter="90" filled="true"></circle>
+      <circle x="30" y="180" marked="false" color="255" diameter="90" filled="true"></circle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="162" y="80"></point>
+        <point x="132" y="78"></point>
+        <point x="134" y="135"></point>
+        <point x="209" y="135"></point>
+        <point x="194" y="105"></point>
+        <point x="189" y="96"></point>
+        <point x="180" y="89"></point>
+      </polygon>
+      <circle x="47" y="195" marked="true" color="-1920102913" diameter="58" filled="true"></circle>
+      <circle x="195" y="195" marked="true" color="-1920102913" diameter="58" filled="true"></circle>
+    </shape>
+    <shape name="circle" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+    </shape>
+    <shape name="circle 2" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+      <circle x="30" y="30" marked="false" color="255" diameter="240" filled="true"></circle>
+    </shape>
+    <shape name="cow" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="200" y="193"></point>
+        <point x="197" y="249"></point>
+        <point x="179" y="249"></point>
+        <point x="177" y="196"></point>
+        <point x="166" y="187"></point>
+        <point x="140" y="189"></point>
+        <point x="93" y="191"></point>
+        <point x="78" y="179"></point>
+        <point x="72" y="211"></point>
+        <point x="49" y="209"></point>
+        <point x="48" y="181"></point>
+        <point x="37" y="149"></point>
+        <point x="25" y="120"></point>
+        <point x="25" y="89"></point>
+        <point x="45" y="72"></point>
+        <point x="103" y="84"></point>
+        <point x="179" y="75"></point>
+        <point x="198" y="76"></point>
+        <point x="252" y="64"></point>
+        <point x="272" y="81"></point>
+        <point x="293" y="103"></point>
+        <point x="285" y="121"></point>
+        <point x="255" y="121"></point>
+        <point x="242" y="118"></point>
+        <point x="224" y="167"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="73" y="210"></point>
+        <point x="86" y="251"></point>
+        <point x="62" y="249"></point>
+        <point x="48" y="208"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="25" y="114"></point>
+        <point x="16" y="195"></point>
+        <point x="9" y="204"></point>
+        <point x="23" y="213"></point>
+        <point x="25" y="200"></point>
+        <point x="39" y="123"></point>
+      </polygon>
+    </shape>
+    <shape name="cylinder" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+    </shape>
+    <shape name="dot" rotatable="false" editableColorIndex="0">
+      <circle x="90" y="90" marked="true" color="-1920102913" diameter="120" filled="true"></circle>
+    </shape>
+    <shape name="face happy" rotatable="false" editableColorIndex="0">
+      <circle x="8" y="8" marked="true" color="-1920102913" diameter="285" filled="true"></circle>
+      <circle x="60" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <circle x="180" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="255"></point>
+        <point x="90" y="239"></point>
+        <point x="62" y="213"></point>
+        <point x="47" y="191"></point>
+        <point x="67" y="179"></point>
+        <point x="90" y="203"></point>
+        <point x="109" y="218"></point>
+        <point x="150" y="225"></point>
+        <point x="192" y="218"></point>
+        <point x="210" y="203"></point>
+        <point x="227" y="181"></point>
+        <point x="251" y="194"></point>
+        <point x="236" y="217"></point>
+        <point x="212" y="240"></point>
+      </polygon>
+    </shape>
+    <shape name="face neutral" rotatable="false" editableColorIndex="0">
+      <circle x="8" y="7" marked="true" color="-1920102913" diameter="285" filled="true"></circle>
+      <circle x="60" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <circle x="180" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <rectangle endX="240" startY="195" marked="false" color="255" endY="225" startX="60" filled="true"></rectangle>
+    </shape>
+    <shape name="face sad" rotatable="false" editableColorIndex="0">
+      <circle x="8" y="8" marked="true" color="-1920102913" diameter="285" filled="true"></circle>
+      <circle x="60" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <circle x="180" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="168"></point>
+        <point x="90" y="184"></point>
+        <point x="62" y="210"></point>
+        <point x="47" y="232"></point>
+        <point x="67" y="244"></point>
+        <point x="90" y="220"></point>
+        <point x="109" y="205"></point>
+        <point x="150" y="198"></point>
+        <point x="192" y="205"></point>
+        <point x="210" y="220"></point>
+        <point x="227" y="242"></point>
+        <point x="251" y="229"></point>
+        <point x="236" y="206"></point>
+        <point x="212" y="183"></point>
+      </polygon>
+    </shape>
+    <shape name="fish" rotatable="false" editableColorIndex="0">
+      <polygon color="-1" filled="true" marked="false">
+        <point x="44" y="131"></point>
+        <point x="21" y="87"></point>
+        <point x="15" y="86"></point>
+        <point x="0" y="120"></point>
+        <point x="15" y="150"></point>
+        <point x="0" y="180"></point>
+        <point x="13" y="214"></point>
+        <point x="20" y="212"></point>
+        <point x="45" y="166"></point>
+      </polygon>
+      <polygon color="-1" filled="true" marked="false">
+        <point x="135" y="195"></point>
+        <point x="119" y="235"></point>
+        <point x="95" y="218"></point>
+        <point x="76" y="210"></point>
+        <point x="46" y="204"></point>
+        <point x="60" y="165"></point>
+      </polygon>
+      <polygon color="-1" filled="true" marked="false">
+        <point x="75" y="45"></point>
+        <point x="83" y="77"></point>
+        <point x="71" y="103"></point>
+        <point x="86" y="114"></point>
+        <point x="166" y="78"></point>
+        <point x="135" y="60"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="30" y="136"></point>
+        <point x="151" y="77"></point>
+        <point x="226" y="81"></point>
+        <point x="280" y="119"></point>
+        <point x="292" y="146"></point>
+        <point x="292" y="160"></point>
+        <point x="287" y="170"></point>
+        <point x="270" y="195"></point>
+        <point x="195" y="210"></point>
+        <point x="151" y="212"></point>
+        <point x="30" y="166"></point>
+      </polygon>
+      <circle x="215" y="106" marked="false" color="255" diameter="30" filled="true"></circle>
+    </shape>
+    <shape name="flag" rotatable="false" editableColorIndex="0">
+      <rectangle endX="75" startY="15" marked="true" color="-1920102913" endY="300" startX="60" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="90" y="150"></point>
+        <point x="270" y="90"></point>
+        <point x="90" y="30"></point>
+      </polygon>
+      <line endX="90" startY="135" marked="true" color="-1920102913" endY="135" startX="75"></line>
+      <line endX="90" startY="45" marked="true" color="-1920102913" endY="45" startX="75"></line>
+    </shape>
+    <shape name="flower" rotatable="false" editableColorIndex="0">
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="135" y="120"></point>
+        <point x="165" y="165"></point>
+        <point x="180" y="210"></point>
+        <point x="180" y="240"></point>
+        <point x="150" y="300"></point>
+        <point x="165" y="300"></point>
+        <point x="195" y="240"></point>
+        <point x="195" y="195"></point>
+        <point x="165" y="135"></point>
+      </polygon>
+      <circle x="85" y="132" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="130" y="147" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="192" y="85" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="85" y="40" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="177" y="40" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="177" y="132" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="70" y="85" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="130" y="25" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="96" y="51" marked="true" color="-1920102913" diameter="108" filled="true"></circle>
+      <circle x="113" y="68" marked="false" color="255" diameter="74" filled="true"></circle>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="189" y="233"></point>
+        <point x="219" y="188"></point>
+        <point x="249" y="173"></point>
+        <point x="279" y="188"></point>
+        <point x="234" y="218"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="180" y="255"></point>
+        <point x="150" y="210"></point>
+        <point x="105" y="210"></point>
+        <point x="75" y="240"></point>
+        <point x="135" y="240"></point>
+      </polygon>
+    </shape>
+    <shape name="house" rotatable="false" editableColorIndex="0">
+      <rectangle endX="255" startY="120" marked="true" color="-1920102913" endY="285" startX="45" filled="true"></rectangle>
+      <rectangle endX="180" startY="210" marked="false" color="255" endY="285" startX="120" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="15" y="120"></point>
+        <point x="150" y="15"></point>
+        <point x="285" y="120"></point>
+      </polygon>
+      <line endX="270" startY="120" marked="false" color="255" endY="120" startX="30"></line>
+    </shape>
+    <shape name="leaf" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="210"></point>
+        <point x="135" y="195"></point>
+        <point x="120" y="210"></point>
+        <point x="60" y="210"></point>
+        <point x="30" y="195"></point>
+        <point x="60" y="180"></point>
+        <point x="60" y="165"></point>
+        <point x="15" y="135"></point>
+        <point x="30" y="120"></point>
+        <point x="15" y="105"></point>
+        <point x="40" y="104"></point>
+        <point x="45" y="90"></point>
+        <point x="60" y="90"></point>
+        <point x="90" y="105"></point>
+        <point x="105" y="120"></point>
+        <point x="120" y="120"></point>
+        <point x="105" y="60"></point>
+        <point x="120" y="60"></point>
+        <point x="135" y="30"></point>
+        <point x="150" y="15"></point>
+        <point x="165" y="30"></point>
+        <point x="180" y="60"></point>
+        <point x="195" y="60"></point>
+        <point x="180" y="120"></point>
+        <point x="195" y="120"></point>
+        <point x="210" y="105"></point>
+        <point x="240" y="90"></point>
+        <point x="255" y="90"></point>
+        <point x="263" y="104"></point>
+        <point x="285" y="105"></point>
+        <point x="270" y="120"></point>
+        <point x="285" y="135"></point>
+        <point x="240" y="165"></point>
+        <point x="240" y="180"></point>
+        <point x="270" y="195"></point>
+        <point x="240" y="210"></point>
+        <point x="180" y="210"></point>
+        <point x="165" y="195"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="195"></point>
+        <point x="135" y="240"></point>
+        <point x="120" y="255"></point>
+        <point x="105" y="255"></point>
+        <point x="105" y="285"></point>
+        <point x="135" y="285"></point>
+        <point x="165" y="240"></point>
+        <point x="165" y="195"></point>
+      </polygon>
+    </shape>
+    <shape name="line" rotatable="true" editableColorIndex="0">
+      <line endX="150" startY="0" marked="true" color="-1920102913" endY="300" startX="150"></line>
+    </shape>
+    <shape name="line half" rotatable="true" editableColorIndex="0">
+      <line endX="150" startY="0" marked="true" color="-1920102913" endY="150" startX="150"></line>
+    </shape>
+    <shape name="pentagon" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="15"></point>
+        <point x="15" y="120"></point>
+        <point x="60" y="285"></point>
+        <point x="240" y="285"></point>
+        <point x="285" y="120"></point>
+      </polygon>
+    </shape>
+    <shape name="person" rotatable="false" editableColorIndex="0">
+      <circle x="110" y="5" marked="true" color="-1920102913" diameter="80" filled="true"></circle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="105" y="90"></point>
+        <point x="120" y="195"></point>
+        <point x="90" y="285"></point>
+        <point x="105" y="300"></point>
+        <point x="135" y="300"></point>
+        <point x="150" y="225"></point>
+        <point x="165" y="300"></point>
+        <point x="195" y="300"></point>
+        <point x="210" y="285"></point>
+        <point x="180" y="195"></point>
+        <point x="195" y="90"></point>
+      </polygon>
+      <rectangle endX="172" startY="79" marked="true" color="-1920102913" endY="94" startX="127" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="195" y="90"></point>
+        <point x="240" y="150"></point>
+        <point x="225" y="180"></point>
+        <point x="165" y="105"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="105" y="90"></point>
+        <point x="60" y="150"></point>
+        <point x="75" y="180"></point>
+        <point x="135" y="105"></point>
+      </polygon>
+    </shape>
+    <shape name="plant" rotatable="false" editableColorIndex="0">
+      <rectangle endX="165" startY="90" marked="true" color="-1920102913" endY="300" startX="135" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="255"></point>
+        <point x="90" y="210"></point>
+        <point x="45" y="195"></point>
+        <point x="75" y="255"></point>
+        <point x="135" y="285"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="165" y="255"></point>
+        <point x="210" y="210"></point>
+        <point x="255" y="195"></point>
+        <point x="225" y="255"></point>
+        <point x="165" y="285"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="180"></point>
+        <point x="90" y="135"></point>
+        <point x="45" y="120"></point>
+        <point x="75" y="180"></point>
+        <point x="135" y="210"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="165" y="180"></point>
+        <point x="165" y="210"></point>
+        <point x="225" y="180"></point>
+        <point x="255" y="120"></point>
+        <point x="210" y="135"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="105"></point>
+        <point x="90" y="60"></point>
+        <point x="45" y="45"></point>
+        <point x="75" y="105"></point>
+        <point x="135" y="135"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="165" y="105"></point>
+        <point x="165" y="135"></point>
+        <point x="225" y="105"></point>
+        <point x="255" y="45"></point>
+        <point x="210" y="60"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="90"></point>
+        <point x="120" y="45"></point>
+        <point x="150" y="15"></point>
+        <point x="180" y="45"></point>
+        <point x="165" y="90"></point>
+      </polygon>
+    </shape>
+    <shape name="square" rotatable="false" editableColorIndex="0">
+      <rectangle endX="270" startY="30" marked="true" color="-1920102913" endY="270" startX="30" filled="true"></rectangle>
+    </shape>
+    <shape name="square 2" rotatable="false" editableColorIndex="0">
+      <rectangle endX="270" startY="30" marked="true" color="-1920102913" endY="270" startX="30" filled="true"></rectangle>
+      <rectangle endX="240" startY="60" marked="false" color="255" endY="240" startX="60" filled="true"></rectangle>
+    </shape>
+    <shape name="star" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="151" y="1"></point>
+        <point x="185" y="108"></point>
+        <point x="298" y="108"></point>
+        <point x="207" y="175"></point>
+        <point x="242" y="282"></point>
+        <point x="151" y="216"></point>
+        <point x="59" y="282"></point>
+        <point x="94" y="175"></point>
+        <point x="3" y="108"></point>
+        <point x="116" y="108"></point>
+      </polygon>
+    </shape>
+    <shape name="target" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+      <circle x="30" y="30" marked="false" color="255" diameter="240" filled="true"></circle>
+      <circle x="60" y="60" marked="true" color="-1920102913" diameter="180" filled="true"></circle>
+      <circle x="90" y="90" marked="false" color="255" diameter="120" filled="true"></circle>
+      <circle x="120" y="120" marked="true" color="-1920102913" diameter="60" filled="true"></circle>
+    </shape>
+    <shape name="tree" rotatable="false" editableColorIndex="0">
+      <circle x="118" y="3" marked="true" color="-1920102913" diameter="94" filled="true"></circle>
+      <rectangle endX="180" startY="195" marked="false" color="-1653716737" endY="300" startX="120" filled="true"></rectangle>
+      <circle x="65" y="21" marked="true" color="-1920102913" diameter="108" filled="true"></circle>
+      <circle x="116" y="41" marked="true" color="-1920102913" diameter="127" filled="true"></circle>
+      <circle x="45" y="90" marked="true" color="-1920102913" diameter="120" filled="true"></circle>
+      <circle x="104" y="74" marked="true" color="-1920102913" diameter="152" filled="true"></circle>
+    </shape>
+    <shape name="triangle" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="30"></point>
+        <point x="15" y="255"></point>
+        <point x="285" y="255"></point>
+      </polygon>
+    </shape>
+    <shape name="triangle 2" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="30"></point>
+        <point x="15" y="255"></point>
+        <point x="285" y="255"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="151" y="99"></point>
+        <point x="225" y="223"></point>
+        <point x="75" y="224"></point>
+      </polygon>
+    </shape>
+    <shape name="truck" rotatable="false" editableColorIndex="0">
+      <rectangle endX="195" startY="45" marked="true" color="-1920102913" endY="187" startX="4" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="296" y="193"></point>
+        <point x="296" y="150"></point>
+        <point x="259" y="134"></point>
+        <point x="244" y="104"></point>
+        <point x="208" y="104"></point>
+        <point x="207" y="194"></point>
+      </polygon>
+      <rectangle endX="195" startY="60" marked="false" color="-1" endY="105" startX="195" filled="true"></rectangle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="238" y="112"></point>
+        <point x="252" y="141"></point>
+        <point x="219" y="141"></point>
+        <point x="218" y="112"></point>
+      </polygon>
+      <circle x="234" y="174" marked="false" color="255" diameter="42" filled="true"></circle>
+      <rectangle endX="214" startY="185" marked="true" color="-1920102913" endY="194" startX="181" filled="true"></rectangle>
+      <circle x="144" y="174" marked="false" color="255" diameter="42" filled="true"></circle>
+      <circle x="24" y="174" marked="false" color="255" diameter="42" filled="true"></circle>
+      <circle x="24" y="174" marked="true" color="-1920102913" diameter="42" filled="false"></circle>
+      <circle x="144" y="174" marked="true" color="-1920102913" diameter="42" filled="false"></circle>
+      <circle x="234" y="174" marked="true" color="-1920102913" diameter="42" filled="false"></circle>
+    </shape>
+    <shape name="turtle" rotatable="true" editableColorIndex="0">
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="215" y="204"></point>
+        <point x="240" y="233"></point>
+        <point x="246" y="254"></point>
+        <point x="228" y="266"></point>
+        <point x="215" y="252"></point>
+        <point x="193" y="210"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="195" y="90"></point>
+        <point x="225" y="75"></point>
+        <point x="245" y="75"></point>
+        <point x="260" y="89"></point>
+        <point x="269" y="108"></point>
+        <point x="261" y="124"></point>
+        <point x="240" y="105"></point>
+        <point x="225" y="105"></point>
+        <point x="210" y="105"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="105" y="90"></point>
+        <point x="75" y="75"></point>
+        <point x="55" y="75"></point>
+        <point x="40" y="89"></point>
+        <point x="31" y="108"></point>
+        <point x="39" y="124"></point>
+        <point x="60" y="105"></point>
+        <point x="75" y="105"></point>
+        <point x="90" y="105"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="132" y="85"></point>
+        <point x="134" y="64"></point>
+        <point x="107" y="51"></point>
+        <point x="108" y="17"></point>
+        <point x="150" y="2"></point>
+        <point x="192" y="18"></point>
+        <point x="192" y="52"></point>
+        <point x="169" y="65"></point>
+        <point x="172" y="87"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="85" y="204"></point>
+        <point x="60" y="233"></point>
+        <point x="54" y="254"></point>
+        <point x="72" y="266"></point>
+        <point x="85" y="252"></point>
+        <point x="107" y="210"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="119" y="75"></point>
+        <point x="179" y="75"></point>
+        <point x="209" y="101"></point>
+        <point x="224" y="135"></point>
+        <point x="220" y="225"></point>
+        <point x="175" y="261"></point>
+        <point x="128" y="261"></point>
+        <point x="81" y="224"></point>
+        <point x="74" y="135"></point>
+        <point x="88" y="99"></point>
+      </polygon>
+    </shape>
+    <shape name="wheel" rotatable="false" editableColorIndex="0">
+      <circle x="3" y="3" marked="true" color="-1920102913" diameter="294" filled="true"></circle>
+      <circle x="30" y="30" marked="false" color="255" diameter="240" filled="true"></circle>
+      <line endX="150" startY="285" marked="true" color="-1920102913" endY="15" startX="150"></line>
+      <line endX="285" startY="150" marked="true" color="-1920102913" endY="150" startX="15"></line>
+      <circle x="120" y="120" marked="true" color="-1920102913" diameter="60" filled="true"></circle>
+      <line endX="79" startY="40" marked="true" color="-1920102913" endY="269" startX="216"></line>
+      <line endX="269" startY="84" marked="true" color="-1920102913" endY="221" startX="40"></line>
+      <line endX="269" startY="216" marked="true" color="-1920102913" endY="79" startX="40"></line>
+      <line endX="221" startY="40" marked="true" color="-1920102913" endY="269" startX="84"></line>
+    </shape>
+    <shape name="x" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="270" y="75"></point>
+        <point x="225" y="30"></point>
+        <point x="30" y="225"></point>
+        <point x="75" y="270"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="30" y="75"></point>
+        <point x="75" y="30"></point>
+        <point x="270" y="225"></point>
+        <point x="225" y="270"></point>
+      </polygon>
+    </shape>
+  </turtleShapes>
+  <linkShapes>
+    <shape name="default" curviness="0.0">
+      <lines>
+        <line x="-0.2" visible="false">
+          <dash value="0.0"></dash>
+          <dash value="1.0"></dash>
+        </line>
+        <line x="0.0" visible="true">
+          <dash value="1.0"></dash>
+          <dash value="0.0"></dash>
+        </line>
+        <line x="0.2" visible="false">
+          <dash value="0.0"></dash>
+          <dash value="1.0"></dash>
+        </line>
+      </lines>
+      <indicator>
+        <shape name="link direction" rotatable="true" editableColorIndex="0">
+          <line endX="90" startY="150" marked="true" color="-1920102913" endY="180" startX="150"></line>
+          <line endX="210" startY="150" marked="true" color="-1920102913" endY="180" startX="150"></line>
+        </shape>
+      </indicator>
+    </shape>
+  </linkShapes>
+  <previewCommands>setup repeat 75 [ go ]</previewCommands>
+</model>
