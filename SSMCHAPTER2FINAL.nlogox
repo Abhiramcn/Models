@@ -1,0 +1,634 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model version="NetLogo 7.0.4" snapToGrid="false">
+  <code><![CDATA[;; =====================================================================
+;; SUGARSCAPE - master model for Chapter II ("Life and Death on the
+;; Sugarscape") of Epstein & Axtell, Growing Artificial Societies (1996)
+;;
+;; HOW TO USE:  pick a "scenario" -> press SETUP -> press GO.
+;; To change parameters yourself, set scenario to "Custom".
+;; (Any other scenario overwrites the sliders when you press SETUP.)
+;;
+;; One tick = one time period of the book.  World = 50 x 50 torus.
+;; The sugar map is the standard one from the NetLogo Models Library
+;; Sugarscape models (Li & Wilensky); the chapter only shows a picture.
+;; =====================================================================
+
+patches-own [
+  sugar         ; sugar on the site now
+  capacity      ; maximum sugar the site can hold
+  pollution     ; pollution level on the site
+  flux          ; temporary value used by diffusion
+]
+
+turtles-own [
+  vision        ; sites seen north, south, east and west (fixed for life)
+  metabolism    ; sugar burned per period (fixed for life)
+  wealth        ; accumulated sugar
+  age           ; periods lived
+  max-age       ; used only by the replacement rule R[a,b]
+  my-neighbors  ; von Neumann neighbours recorded after the agent's last move
+]
+
+;; =====================================================================
+;; SETUP
+;; =====================================================================
+to setup
+  clear-all
+  apply-scenario
+  build-world
+  update-my-plots
+end
+
+;; Creates the landscape and the population (also used by the experiment)
+to build-world
+  clear-turtles
+  clear-patches
+  clear-links
+  reset-ticks
+  setup-sugar
+  setup-agents
+  redraw-network
+  recolor
+end
+
+to setup-sugar
+  let map-rows sugar-map
+  ask patches [
+    ;; the first string is the NORTH (top) row of the world
+    let row item (49 - pycor) map-rows
+    set capacity read-from-string substring row pxcor (pxcor + 1)
+    set sugar capacity        ; every site starts full
+    set pollution 0
+  ]
+end
+
+to setup-agents
+  ifelse start-in-block?
+    [ ;; Animation II-6: a dense block in the south-west corner.
+      ;; The book gives no coordinates; 20 x 20 = 400 sites is used.
+      ask n-of (min list population 400) patches with [pxcor < 20 and pycor < 20]
+        [ sprout 1 [ init-agent ] ] ]
+    [ ;; random positions, never two agents on one site
+      ask n-of population patches [ sprout 1 [ init-agent ] ] ]
+end
+
+;; Random genetics and endowment (uniform integers, limits included)
+to init-agent   ; turtle procedure
+  set vision      random-between vision-min vision-max
+  set metabolism  random-between metabolism-min metabolism-max
+  set wealth      random-between endowment-min endowment-max
+  set max-age     random-between age-min age-max
+  set age 0
+  set my-neighbors no-turtles
+  set shape "circle"
+  set color red
+  set size 0.85
+end
+
+to-report random-between [low high]
+  report low + random (high - low + 1)
+end
+
+;; =====================================================================
+;; MAIN LOOP
+;; =====================================================================
+to go
+  if not any? turtles [ stop ]
+  step
+  tick
+  redraw-network
+  recolor
+  update-my-plots
+end
+
+;; One time period:  agents act, then the environment acts
+to step
+  ;; "ask" visits agents one at a time in a new random order every period
+  ask turtles [ agent-turn ]
+  grow-back
+  diffuse-pollution
+end
+
+;; =====================================================================
+;; AGENT RULES
+;; =====================================================================
+to agent-turn   ; turtle procedure
+  ;; ----- Movement rule M -----
+  move-to best-site
+  set my-neighbors no-turtles   ; old neighbour list is discarded
+
+  ;; collect ALL the sugar on the new site
+  let harvest sugar
+  set sugar 0
+  ;; G-infinity: the site is full again immediately
+  if growback-rule = "G-infinity" [ set sugar capacity ]
+
+  set wealth wealth + harvest - metabolism
+  set age age + 1
+
+  ;; ----- Pollution formation rule P(alpha,beta): p = p + alpha*s + beta*m
+  if pollution-active? [
+    set pollution pollution + production-alpha * harvest
+                            + consumption-beta * metabolism
+  ]
+
+  ;; ----- Death: starvation, or old age under rule R[a,b] -----
+  if wealth <= 0 or (replacement? and age >= max-age) [
+    ;; R[a,b]: a newborn (age 0, random attributes) appears at a random
+    ;; empty site. It first moves in the NEXT period.
+    if replacement? [
+      ask one-of patches with [ not any? turtles-here ] [ sprout 1 [ init-agent ] ]
+    ]
+    die
+  ]
+
+  ;; record the von Neumann neighbours at the new position
+  set my-neighbors turtles-on neighbors4
+end
+
+;; Look N, E, S, W up to "vision" sites. Choose the most attractive
+;; UNOCCUPIED site; if tied, the nearest; if still tied, at random.
+;; The agent's own site (distance 0) is also a choice: it may stay.
+to-report best-site   ; turtle procedure
+  let candidates (list patch-here)
+  foreach [0 90 180 270] [ direction ->
+    foreach (range 1 (vision + 1)) [ d ->
+      let p patch-at-heading-and-distance direction d
+      if not any? turtles-on p [ set candidates lput p candidates ]
+    ]
+  ]
+  let sites patch-set candidates
+  let top max [ attractiveness ] of sites
+  ;; min-one-of breaks equal distances randomly
+  report min-one-of (sites with [ attractiveness = top ]) [ distance myself ]
+end
+
+;; Plain M ranks sites by sugar. Modified M (pollution) ranks them by
+;; sugar / (1 + pollution), as in footnote 37.
+to-report attractiveness   ; patch procedure
+  ifelse pollution?
+    [ report sugar / (1 + pollution) ]
+    [ report sugar ]
+end
+
+;; true once rule P is switched on (periods are numbered 1, 2, 3 ...)
+to-report pollution-active?
+  report pollution? and (ticks + 1) >= pollution-start
+end
+
+;; =====================================================================
+;; ENVIRONMENT RULES
+;; =====================================================================
+to grow-back
+  ;; G-alpha: regrow alpha units per period, up to capacity
+  if growback-rule = "G-alpha" [
+    ask patches [ set sugar min list capacity (sugar + growback-alpha) ]
+  ]
+  ;; Seasonal S(alpha,beta,gamma): alpha per period in summer,
+  ;; alpha per beta periods (= alpha / beta each period) in winter
+  if growback-rule = "Seasonal" [
+    ask patches [
+      let rate growback-alpha
+      if not summer-here? [ set rate growback-alpha / winter-beta ]
+      set sugar min list capacity (sugar + rate)
+    ]
+  ]
+end
+
+;; The north starts in summer; the seasons swap every "gamma" periods
+to-report north-is-summer?
+  report (floor (ticks / season-gamma)) mod 2 = 0
+end
+
+to-report summer-here?   ; patch procedure
+  ifelse pycor >= 25          ; the equator splits the world in half
+    [ report north-is-summer? ]
+    [ report not north-is-summer? ]
+end
+
+;; Diffusion D(alpha): every alpha periods each site takes the AVERAGE
+;; of its four von Neumann neighbours, all sites updating together.
+;; (NetLogo's "diffuse" is not used: it follows a different rule.)
+to diffuse-pollution
+  let t ticks + 1
+  if diffusion? and t >= diffusion-start and
+     (t - diffusion-start) mod diffusion-interval = 0 [
+    ask patches [ set flux mean [ pollution ] of neighbors4 ]
+    ask patches [ set pollution flux ]
+  ]
+end
+
+;; =====================================================================
+;; DISPLAY, STATISTICS AND PLOTS
+;; =====================================================================
+to recolor
+  ask patches [
+    ifelse show-pollution?
+      [ set pcolor scale-color red pollution 500 0 ]
+      [ set pcolor scale-color yellow sugar 8 0 ]
+  ]
+end
+
+;; Directed neighbour network (Animation II-5)
+to redraw-network
+  clear-links
+  if show-network? [
+    ask turtles [
+      create-links-to (my-neighbors with [ true ]) [ set color gray - 2 ]   ; "with" drops dead agents
+    ]
+  ]
+end
+
+to-report mean-of-agents [ values ]
+  ifelse empty? values [ report 0 ] [ report mean values ]
+end
+
+to-report average-neighbors
+  report mean-of-agents [ count my-neighbors ] of turtles
+end
+
+to-report sd-neighbors
+  ifelse count turtles < 2
+    [ report 0 ]
+    [ report standard-deviation [ count my-neighbors ] of turtles ]
+end
+
+to-report season-name
+  ifelse north-is-summer? [ report "summer" ] [ report "winter" ]
+end
+
+;; Gini ratio: 0 = perfect equality, 1 = one agent owns everything
+to-report gini
+  let w sort [ wealth ] of turtles
+  let n length w
+  if n = 0 [ report 0 ]
+  let total sum w
+  if total <= 0 [ report 0 ]
+  let weighted 0
+  let i 1
+  foreach w [ x ->
+    set weighted weighted + i * x
+    set i i + 1
+  ]
+  report (2 * weighted) / (n * total) - (n + 1) / n
+end
+
+to update-my-plots
+  set-current-plot "Population"
+  plotxy ticks count turtles
+
+  if any? turtles [
+    set-current-plot "Mean vision and metabolism"
+    set-current-plot-pen "vision"
+    plotxy ticks mean [ vision ] of turtles
+    set-current-plot-pen "metabolism"
+    plotxy ticks mean [ metabolism ] of turtles
+
+    ;; wealth histogram with ten bins (Animation II-3)
+    set-current-plot "Wealth histogram"
+    let top 10 * ceiling ((max [ wealth ] of turtles + 1) / 10)
+    set-plot-x-range 0 top
+    set-histogram-num-bars 10
+    histogram [ wealth ] of turtles
+
+    draw-lorenz
+  ]
+end
+
+;; Lorenz curve (Animation II-4): x = % of population (poorest first),
+;; y = % of total wealth they hold
+to draw-lorenz
+  set-current-plot "Lorenz curve"
+  clear-plot
+  set-current-plot-pen "equality"
+  plotxy 0 0
+  plotxy 100 100
+  set-current-plot-pen "lorenz"
+  plotxy 0 0
+  let w sort [ wealth ] of turtles
+  let total sum w
+  if total <= 0 [ stop ]
+  let running 0
+  let i 0
+  foreach w [ x ->
+    set running running + x
+    set i i + 1
+    plotxy (100 * i / length w) (100 * running / total)
+  ]
+end
+
+;; =====================================================================
+;; CARRYING CAPACITY EXPERIMENT (Figure II-5)
+;; 500 agents, G1 + M, several runs for each point.  SLOW: minutes.
+;; The book gives only the MEAN vision and metabolism; here each is drawn
+;; uniformly from 1 .. (2 * mean - 1).
+;; =====================================================================
+to carrying-capacity-experiment
+  clear-all
+  set scenario "Custom"
+  base-settings
+  set population 500
+  no-display
+  set-current-plot "Carrying capacity (Fig II-5)"
+  foreach [1 2 3] [ mean-m ->
+    set-current-plot-pen (word "m=" mean-m)
+    set metabolism-min 1
+    set metabolism-max 2 * mean-m - 1
+    foreach [1 2 3 4 6 8 11] [ mean-v ->
+      set vision-min 1
+      set vision-max 2 * mean-v - 1
+      let results []
+      repeat experiment-runs [
+        build-world
+        repeat experiment-ticks [ step tick ]
+        set results lput (count turtles) results
+      ]
+      plotxy mean-v mean results
+      output-print (word "mean m=" mean-m "  mean v=" mean-v
+                         "  capacity=" precision (mean results) 1)
+    ]
+  ]
+  display
+end
+
+;; =====================================================================
+;; SCENARIOS  (one for each result in the chapter)
+;; =====================================================================
+to base-settings
+  set population 400
+  set vision-min 1          set vision-max 6
+  set metabolism-min 1      set metabolism-max 4
+  set endowment-min 5       set endowment-max 25
+  set growback-rule "G-alpha"
+  set growback-alpha 1
+  set winter-beta 8         set season-gamma 50
+  set replacement? false
+  set age-min 60            set age-max 100
+  set pollution? false
+  set production-alpha 1    set consumption-beta 1
+  set pollution-start 50
+  set diffusion? false
+  set diffusion-start 100   set diffusion-interval 1
+  set start-in-block? false
+  set show-network? false
+  set show-pollution? false
+end
+
+to apply-scenario
+  if scenario = "Custom" [ stop ]
+  base-settings
+  if scenario = "1: Instant growback (Anim II-1)" [
+    set growback-rule "G-infinity" ]
+  ;; "2: Unit growback" is exactly the base settings
+  if scenario = "3: Wealth and Gini (Anim II-3, II-4)" [
+    set population 250
+    set replacement? true ]
+  if scenario = "4: Social network (Anim II-5)" [
+    set show-network? true ]
+  if scenario = "5: Migration waves (Anim II-6)" [
+    set vision-max 10
+    set start-in-block? true ]
+  if scenario = "6: Seasons (Anim II-7)" [
+    set growback-rule "Seasonal" ]
+  if scenario = "7: Pollution (Anim II-8)" [
+    set pollution? true
+    set show-pollution? true
+    set diffusion? true ]
+end
+
+;; =====================================================================
+;; SUGAR MAP: capacities 0-4, first line = north edge, west to east
+;; =====================================================================
+to-report sugar-map
+  report [
+    "00000000000000000011111111122222222233333322222222"
+    "00000000000000000011111111222222223333333333222222"
+    "00000000000000000111111112222222333333333333332222"
+    "00000000000000000111111112222223333333333333333222"
+    "00000000000000000111111122222233333333333333333322"
+    "00000000000000001111111122222233333334444333333322"
+    "00000000000000011111111122222333333444444443333332"
+    "00000000000000011111111222222333334444444444333332"
+    "00000000000000111111111222223333334444444444333333"
+    "00000000000001111111111222223333344444444444433333"
+    "00000000000011111111112222223333344444444444433333"
+    "00000000000111111111112222223333344444444444433333"
+    "00000000001111111111112222223333344444444444433333"
+    "00000000011111111111112222223333334444444444333333"
+    "00000001111111111111122222223333334444444444333332"
+    "00000111111111111111222222223333333444444443333332"
+    "11111111111111111112222222223333333334444333333322"
+    "11111111111111111122222222222333333333333333333322"
+    "11111111111111122222222222222333333333333333333222"
+    "11111111112222222222222222222233333333333333332222"
+    "11111111222222222222222222222223333333333333222222"
+    "11111122222222222222222222222222233333333322222222"
+    "11112222222222222222222222222222222222222222222221"
+    "11122222222222222222222222222222222222222222222211"
+    "11222222222233333333322222222222222222222222222111"
+    "12222222223333333333333222222222222222222222211111"
+    "12222222333333333333333322222222222222222211111111"
+    "22222223333333333333333332222222222222111111111111"
+    "22222233333333333333333332222222222221111111111111"
+    "22222233333334444333333333222222222211111111111111"
+    "22222333333444444443333333222222222211111111111000"
+    "22222333334444444444333333222222221111111111110000"
+    "22223333334444444444333333222222221111111111000000"
+    "22223333344444444444433333222222111111111100000000"
+    "22223333344444444444433333222222111111111100000000"
+    "22223333344444444444433333222222111111111000000000"
+    "22223333344444444444433333222221111111110000000000"
+    "22223333334444444444333333222221111111100000000000"
+    "22222333334444444444333332222221111111100000000000"
+    "22222333333444444443333332222211111111000000000000"
+    "22222233333334444333333322222211111110000000000000"
+    "22222233333333333333333322222211111110000000000000"
+    "22222223333333333333333222222111111110000000000000"
+    "12222222333333333333332222221111111110000000000000"
+    "12222222223333333333222222221111111110000000000000"
+    "11222222222233333322222222211111111110000000000000"
+    "11122222222222222222222222111111111100000000000000"
+    "11112222222222222222222221111111111100000000000000"
+    "11111122222222222222222111111111111100000000000000"
+    "11111111222222222222211111111111111000000000000000"
+  ]
+end
+]]></code>
+  <widgets>
+    <view x="410" wrappingAllowedX="true" y="10" frameRate="30.0" minPycor="0" height="508" showTickCounter="true" patchSize="10.0" fontSize="10" wrappingAllowedY="true" width="508" tickCounterLabel="ticks" maxPycor="49" updateMode="1" maxPxcor="49" minPxcor="0"></view>
+    <chooser x="10" y="10" height="45" variable="scenario" current="6" display="scenario" width="390" sizeVersion="0">
+      <choice type="string" value="1: Instant growback (Anim II-1)"></choice>
+      <choice type="string" value="2: Unit growback (Anim II-2, Fig II-4)"></choice>
+      <choice type="string" value="3: Wealth and Gini (Anim II-3, II-4)"></choice>
+      <choice type="string" value="4: Social network (Anim II-5)"></choice>
+      <choice type="string" value="5: Migration waves (Anim II-6)"></choice>
+      <choice type="string" value="6: Seasons (Anim II-7)"></choice>
+      <choice type="string" value="7: Pollution (Anim II-8)"></choice>
+      <choice type="string" value="Custom"></choice>
+    </chooser>
+    <button x="10" y="65" height="35" disableUntilTicks="false" forever="false" kind="Observer" display="setup" width="90" sizeVersion="0">setup</button>
+    <button x="105" y="65" height="35" disableUntilTicks="true" forever="true" kind="Observer" display="go" width="90" sizeVersion="0">go</button>
+    <button x="200" y="65" height="35" disableUntilTicks="true" forever="false" kind="Observer" display="go once" width="90" sizeVersion="0">go</button>
+    <slider x="10" step="1" y="110" max="800" display="population" height="33" min="1" direction="Horizontal" default="400.0" variable="population" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="146" max="21" display="vision-min" height="33" min="1" direction="Horizontal" default="1.0" variable="vision-min" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="182" max="21" display="vision-max" height="33" min="1" direction="Horizontal" default="6.0" variable="vision-max" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="218" max="5" display="metabolism-min" height="33" min="1" direction="Horizontal" default="1.0" variable="metabolism-min" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="254" max="5" display="metabolism-max" height="33" min="1" direction="Horizontal" default="4.0" variable="metabolism-max" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="290" max="100" display="endowment-min" height="33" min="1" direction="Horizontal" default="5.0" variable="endowment-min" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="326" max="100" display="endowment-max" height="33" min="1" direction="Horizontal" default="25.0" variable="endowment-max" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="362" max="200" display="age-min" height="33" min="1" direction="Horizontal" default="60.0" variable="age-min" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="1" y="398" max="200" display="age-max" height="33" min="1" direction="Horizontal" default="100.0" variable="age-max" width="190" sizeVersion="0"></slider>
+    <switch x="10" y="434" height="33" on="false" variable="replacement?" display="replacement?" width="190" sizeVersion="0"></switch>
+    <switch x="10" y="470" height="33" on="false" variable="start-in-block?" display="start-in-block?" width="190" sizeVersion="0"></switch>
+    <switch x="10" y="506" height="33" on="false" variable="show-network?" display="show-network?" width="190" sizeVersion="0"></switch>
+    <chooser x="210" y="110" height="45" variable="growback-rule" current="1" display="growback-rule" width="190" sizeVersion="0">
+      <choice type="string" value="G-infinity"></choice>
+      <choice type="string" value="G-alpha"></choice>
+      <choice type="string" value="Seasonal"></choice>
+    </chooser>
+    <slider x="210" step="0.25" y="160" max="4" display="growback-alpha" height="33" min="0" direction="Horizontal" default="1.0" variable="growback-alpha" width="190" sizeVersion="0"></slider>
+    <slider x="210" step="1" y="196" max="16" display="winter-beta" height="33" min="1" direction="Horizontal" default="8.0" variable="winter-beta" width="190" sizeVersion="0"></slider>
+    <slider x="210" step="1" y="232" max="200" display="season-gamma" height="33" min="1" direction="Horizontal" default="50.0" variable="season-gamma" width="190" sizeVersion="0"></slider>
+    <switch x="210" y="268" height="33" on="true" variable="pollution?" display="pollution?" width="190" sizeVersion="0"></switch>
+    <slider x="210" step="0.25" y="304" max="5" display="production-alpha" height="33" min="0" direction="Horizontal" default="1.0" variable="production-alpha" width="190" sizeVersion="0"></slider>
+    <slider x="210" step="0.25" y="340" max="5" display="consumption-beta" height="33" min="0" direction="Horizontal" default="1.0" variable="consumption-beta" width="190" sizeVersion="0"></slider>
+    <slider x="210" step="1" y="376" max="500" display="pollution-start" height="33" min="1" direction="Horizontal" default="50.0" variable="pollution-start" width="190" sizeVersion="0"></slider>
+    <switch x="210" y="412" height="33" on="true" variable="diffusion?" display="diffusion?" width="190" sizeVersion="0"></switch>
+    <slider x="210" step="1" y="448" max="500" display="diffusion-start" height="33" min="1" direction="Horizontal" default="100.0" variable="diffusion-start" width="190" sizeVersion="0"></slider>
+    <slider x="210" step="1" y="484" max="50" display="diffusion-interval" height="33" min="1" direction="Horizontal" default="1.0" variable="diffusion-interval" width="190" sizeVersion="0"></slider>
+    <switch x="210" y="520" height="33" on="true" variable="show-pollution?" display="show-pollution?" width="190" sizeVersion="0"></switch>
+    <monitor x="410" precision="0" y="525" height="45" fontSize="11" display="population" width="125" sizeVersion="0">count turtles</monitor>
+    <monitor x="538" precision="3" y="525" height="45" fontSize="11" display="Gini ratio" width="125" sizeVersion="0">gini</monitor>
+    <monitor x="666" precision="2" y="525" height="45" fontSize="11" display="mean vision" width="125" sizeVersion="0">mean-of-agents [vision] of turtles</monitor>
+    <monitor x="794" precision="2" y="525" height="45" fontSize="11" display="mean metabolism" width="125" sizeVersion="0">mean-of-agents [metabolism] of turtles</monitor>
+    <monitor x="410" precision="2" y="575" height="45" fontSize="11" display="avg neighbors" width="125" sizeVersion="0">average-neighbors</monitor>
+    <monitor x="538" precision="2" y="575" height="45" fontSize="11" display="sd neighbors" width="125" sizeVersion="0">sd-neighbors</monitor>
+    <monitor x="666" precision="0" y="575" height="45" fontSize="11" display="north season" width="125" sizeVersion="0">season-name</monitor>
+    <plot x="930" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="agents" y="10" xMin="0.0" height="190" legend="false" xMax="10.0" yMin="0.0" xAxis="time" display="Population" width="340" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="agents" color="-16777216" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+    </plot>
+    <plot x="930" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="agents" y="205" xMin="0.0" height="190" legend="false" xMax="10.0" yMin="0.0" xAxis="wealth" display="Wealth histogram" width="340" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="1" display="wealth" color="-16777216" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+    </plot>
+    <plot x="930" autoPlotX="true" yMax="100.0" autoPlotY="true" yAxis="% wealth" y="400" xMin="0.0" height="220" legend="true" xMax="100.0" yMin="0.0" xAxis="% population" display="Lorenz curve" width="340" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="equality" color="-16777216" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+      <pen interval="1.0" mode="0" display="lorenz" color="-2674135" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+    </plot>
+    <plot x="930" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="mean" y="625" xMin="0.0" height="190" legend="true" xMax="10.0" yMin="0.0" xAxis="time" display="Mean vision and metabolism" width="340" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="vision" color="-13345367" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+      <pen interval="1.0" mode="0" display="metabolism" color="-2674135" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+    </plot>
+    <plot x="410" autoPlotX="true" yMax="500.0" autoPlotY="true" yAxis="agents" y="635" xMin="0.0" height="220" legend="true" xMax="12.0" yMin="0.0" xAxis="mean vision" display="Carrying capacity (Fig II-5)" width="350" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="m=1" color="-16777216" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+      <pen interval="1.0" mode="0" display="m=2" color="-13345367" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+      <pen interval="1.0" mode="0" display="m=3" color="-10899396" legend="true">
+        <setup></setup>
+        <update></update>
+      </pen>
+    </plot>
+    <slider x="0" step="1" y="568" max="10" display="experiment-runs" height="33" min="1" direction="Horizontal" default="3.0" variable="experiment-runs" width="190" sizeVersion="0"></slider>
+    <slider x="201" step="50" y="565" max="1000" display="experiment-ticks" height="33" min="50" direction="Horizontal" default="500.0" variable="experiment-ticks" width="190" sizeVersion="0"></slider>
+    <button x="0" y="616" height="35" disableUntilTicks="false" forever="false" kind="Observer" display="carrying capacity experiment (slow)" width="390" sizeVersion="0">carrying-capacity-experiment</button>
+  </widgets>
+  <info>## Sugarscape, Chapter II
+
+Pick a scenario, press SETUP, then GO.  "Custom" keeps your own slider values.
+
+| Scenario | Rules | What to look for |
+|---|---|---|
+| 1 | G-infinity, M | agents stick on terrace ridges and the pattern freezes |
+| 2 | G1, M | two colonies; population levels off (book: about 224); vision rises, metabolism falls |
+| 3 | G1, M, R[60,100], 250 agents | skewed wealth; Gini rises (book: 0.230 to 0.503) |
+| 4 | G1, M | neighbor network |
+| 5 | G1, M, block start, vision 1-10 | diagonal waves moving north-east |
+| 6 | S(1,8,50), M | migrators and hibernators |
+| 7 | G1, D1, M, P11 | pollution from t=50, diffusion from t=100 |
+
+Figure II-5: press the carrying capacity experiment button.
+
+## Choices the chapter leaves open
+
+* An agent may stay on its own site.
+* Agents act first, then sugar grows back, then pollution diffuses.
+* G-infinity refills a site as soon as it is harvested.
+* Initial endowment is 5-25 in every scenario (the book states it for the wealth run).
+* Start block for waves: 20 x 20 in the south-west corner.
+* Carrying capacity experiment: uniform distributions from 1 to 2*mean-1.
+
+## Credits
+
+Epstein and Axtell (1996). Sugar map from the NetLogo Models Library Sugarscape models (Li and Wilensky, 2009), CC BY-NC-SA 3.0.
+</info>
+  <turtleShapes>
+    <shape name="default" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="5"></point>
+        <point x="40" y="250"></point>
+        <point x="150" y="205"></point>
+        <point x="260" y="250"></point>
+      </polygon>
+    </shape>
+    <shape name="circle" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+    </shape>
+  </turtleShapes>
+  <linkShapes>
+    <shape name="default" curviness="0.0">
+      <lines>
+        <line x="-0.2" visible="false">
+          <dash value="0.0"></dash>
+          <dash value="1.0"></dash>
+        </line>
+        <line x="0.0" visible="true">
+          <dash value="1.0"></dash>
+          <dash value="0.0"></dash>
+        </line>
+        <line x="0.2" visible="false">
+          <dash value="0.0"></dash>
+          <dash value="1.0"></dash>
+        </line>
+      </lines>
+      <indicator>
+        <shape name="link direction" rotatable="true" editableColorIndex="0">
+          <line endX="90" startY="150" marked="true" color="-1920102913" endY="180" startX="150"></line>
+          <line endX="210" startY="150" marked="true" color="-1920102913" endY="180" startX="150"></line>
+        </shape>
+      </indicator>
+    </shape>
+  </linkShapes>
+  <previewCommands>setup repeat 75 [ go ]</previewCommands>
+</model>
